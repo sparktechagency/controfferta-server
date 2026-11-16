@@ -725,7 +725,7 @@ describe('Auth API', () => {
       expect(missing.body.success).toBe(false);
     });
 
-    it('returns 401 without a token and 400 for an empty logout body', async () => {
+    it('returns 401 without a token and 404 when the token has no session', async () => {
       const { token } = await createTestUser();
 
       const missing = await request(app)
@@ -734,13 +734,36 @@ describe('Auth API', () => {
       expect(missing.status).toBe(401);
       expect(missing.body.success).toBe(false);
 
-      const badBody = await request(app)
+      const noSession = await request(app)
         .post('/api/v1/auth/logout')
         .set('Authorization', authHeader(token))
         .send({});
-      expect(badBody.status).toBe(400);
-      expect(badBody.body.success).toBe(false);
-      expect(badBody.body.errorMessages).toBeDefined();
+      expect(noSession.status).toBe(404);
+      expect(noSession.body.success).toBe(false);
+      expect(noSession.body.message).toBe('Session not found');
+    });
+
+    it('logs out the current session when the body has no session id', async () => {
+      await createTestUser();
+      const phone = await loginAs('jane.doe@example.com', 'PhoneApp/1.0');
+      const laptop = await loginAs('jane.doe@example.com', 'LaptopBrowser/2.0');
+
+      const loggedOut = await request(app)
+        .post('/api/v1/auth/logout')
+        .set('Authorization', authHeader(phone.body.data.accessToken))
+        .send({});
+      expect(loggedOut.status).toBe(200);
+      expect(loggedOut.body.message).toBe('Logged out successfully');
+
+      const phoneRefresh = await request(app)
+        .post('/api/v1/auth/refresh-token')
+        .send({ refreshToken: phone.body.data.refreshToken });
+      expect(phoneRefresh.status).toBe(401);
+
+      const laptopRefresh = await request(app)
+        .post('/api/v1/auth/refresh-token')
+        .send({ refreshToken: laptop.body.data.refreshToken });
+      expect(laptopRefresh.status).toBe(200);
     });
 
     it('refuses to log out another user session', async () => {

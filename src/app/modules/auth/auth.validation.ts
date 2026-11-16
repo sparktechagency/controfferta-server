@@ -86,8 +86,9 @@ const logoutZodSchema = z.object({
   body: z
     .object({
       sessionId: z
-        .string({ error: 'Session id is required' })
-        .nonempty("Session id can't be empty!"),
+        .string()
+        .nonempty("Session id can't be empty!")
+        .optional(),
     })
     .strict(),
 });
