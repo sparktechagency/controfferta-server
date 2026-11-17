@@ -1,12 +1,20 @@
-import { z } from 'zod';
+import { z } from '../../../api-docs/zod';
 
-// upload media
+const files = () =>
+  z
+    .array(z.string())
+    .openapi({
+      type: 'array',
+      items: { type: 'string', format: 'binary' },
+    })
+    .optional();
+
 const uploadMedia = z.object({
   body: z.object({
-    image: z.any().optional(),
-    media: z.any().optional(),
-    doc: z.any().optional(),
-  }),
+    image: files(),
+    media: files(),
+    doc: files(),
+  }).strict(),
 });
 
 export const MediaUploadValidations = {

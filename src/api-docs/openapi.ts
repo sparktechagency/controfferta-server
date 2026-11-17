@@ -17,6 +17,7 @@ import { registerSupportDocs } from '../app/modules/support/support.doc';
 import { registerDisclaimerDocs } from '../app/modules/disclaimer/disclaimer.doc';
 import { registerNotificationDocs } from '../app/modules/notification/notification.doc';
 import { registerUserDocs } from '../app/modules/user/user.doc';
+import { registerMediaUploadDocs } from '../app/modules/mediaUpload/mediaUpload.doc';
 import config from '../config';
 
 export const registry = new OpenAPIRegistry();
@@ -40,6 +41,7 @@ export function generateOpenApiDocumentV1() {
   registerTransactionDocs();
   registerPlatformReviewDocs();
   registerNotificationDocs();
+  registerMediaUploadDocs();
   registerBlogDocs();
   registerSettingDocs();
   registerDisclaimerDocs();

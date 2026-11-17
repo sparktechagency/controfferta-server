@@ -11,6 +11,13 @@ describe('HTTP edge', () => {
     const spec = await request(app).get('/api-docs/v1.json');
     expect(spec.status).toBe(200);
     expect(spec.body.openapi).toEqual(expect.any(String));
+
+    const upload = spec.body.paths['/media-uploads/upload'].post;
+    const form = upload.requestBody.content['multipart/form-data'].schema;
+    expect(upload.requestBody.content['application/json']).toBeUndefined();
+    expect(form.properties.image.items.format).toBe('binary');
+    expect(form.properties.media.items.format).toBe('binary');
+    expect(form.properties.doc.items.format).toBe('binary');
   });
 
   it('sends helmet headers and allows the configured web origin', async () => {

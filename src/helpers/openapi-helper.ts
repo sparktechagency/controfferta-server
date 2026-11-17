@@ -7,6 +7,7 @@ interface RegisterRouteOptions {
   tags?: string[];
   summary: string;
   body?: ZodType<any>;
+  contentType?: string;
   query?: ZodObject;
   params?: ZodObject;
   headers?: ZodObject;
@@ -20,6 +21,7 @@ export function registerApiRoute({
   tags,
   summary,
   body,
+  contentType = 'application/json',
   query,
   params,
   headers,
@@ -42,7 +44,7 @@ export function registerApiRoute({
       ...(body && {
         body: {
           content: {
-            'application/json': { schema: body },
+            [contentType]: { schema: body },
           },
         },
       }),
