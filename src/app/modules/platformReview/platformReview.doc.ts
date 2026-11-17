@@ -62,7 +62,8 @@ export function registerPlatformReviewDocs() {
   registerPlatformReview({
     method: 'get',
     path: '/platform-reviews',
-    summary: 'List published platform reviews',
+    summary:
+      'List published platform reviews, with the total count and average rating',
     query: PlatformReviewValidations.getPlatformReviewsValidation.shape.query,
   });
 }

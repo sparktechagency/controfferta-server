@@ -58,7 +58,9 @@ describe('Platform review API', () => {
 
     const hiddenList = await request(app).get('/api/v1/platform-reviews');
     expect(hiddenList.status).toBe(200);
-    expect(hiddenList.body.data).toEqual([]);
+    expect(hiddenList.body.data.reviews).toEqual([]);
+    expect(hiddenList.body.data.totalReviews).toBe(0);
+    expect(hiddenList.body.data.averageRating).toBe(0);
 
     const hiddenOne = await request(app).get(
       `/api/v1/platform-reviews/${reviewId}`,
@@ -95,8 +97,10 @@ describe('Platform review API', () => {
       '/api/v1/platform-reviews?searchTerm=fast',
     );
     expect(publicList.status).toBe(200);
-    expect(publicList.body.data).toHaveLength(1);
-    expect(publicList.body.data[0].user.email).toBeUndefined();
+    expect(publicList.body.data.reviews).toHaveLength(1);
+    expect(publicList.body.data.reviews[0].user.email).toBeUndefined();
+    expect(publicList.body.data.totalReviews).toBe(1);
+    expect(publicList.body.data.averageRating).toBe(5);
 
     const publicOne = await request(app).get(
       `/api/v1/platform-reviews/${reviewId}`,
@@ -118,7 +122,33 @@ describe('Platform review API', () => {
     expect(adminList.body.data).toHaveLength(2);
 
     const stillPublic = await request(app).get('/api/v1/platform-reviews');
-    expect(stillPublic.body.data).toHaveLength(1);
+    expect(stillPublic.body.data.reviews).toHaveLength(1);
+    expect(stillPublic.body.data.totalReviews).toBe(1);
+    expect(stillPublic.body.data.averageRating).toBe(5);
+
+    const providerPublished = await request(app)
+      .patch(`/api/v1/platform-reviews/${providerReview.body.data._id}/status`)
+      .set('Authorization', authHeader(adminToken))
+      .send({ status: PlatformReviewStatus.Published });
+    expect(providerPublished.status).toBe(200);
+
+    const bothPublished = await request(app).get('/api/v1/platform-reviews');
+    expect(bothPublished.body.data.reviews).toHaveLength(2);
+    expect(bothPublished.body.data.totalReviews).toBe(2);
+    expect(bothPublished.body.data.averageRating).toBe(4.5);
+
+    const searched = await request(app).get(
+      '/api/v1/platform-reviews?searchTerm=fast',
+    );
+    expect(searched.body.data.reviews).toHaveLength(1);
+    expect(searched.body.data.totalReviews).toBe(2);
+    expect(searched.body.data.averageRating).toBe(4.5);
+
+    const providerHidden = await request(app)
+      .patch(`/api/v1/platform-reviews/${providerReview.body.data._id}/status`)
+      .set('Authorization', authHeader(adminToken))
+      .send({ status: PlatformReviewStatus.Hidden });
+    expect(providerHidden.status).toBe(200);
 
     const hidden = await request(app)
       .patch(`/api/v1/platform-reviews/${reviewId}/status`)
@@ -127,7 +157,9 @@ describe('Platform review API', () => {
     expect(hidden.status).toBe(200);
 
     const afterHide = await request(app).get('/api/v1/platform-reviews');
-    expect(afterHide.body.data).toEqual([]);
+    expect(afterHide.body.data.reviews).toEqual([]);
+    expect(afterHide.body.data.totalReviews).toBe(0);
+    expect(afterHide.body.data.averageRating).toBe(0);
 
     const deleted = await request(app)
       .delete(`/api/v1/platform-reviews/${reviewId}`)
@@ -147,5 +179,109 @@ describe('Platform review API', () => {
       .get('/api/v1/platform-reviews/me')
       .set('Authorization', authHeader(clientToken));
     expect(mineAfter.body.data).toEqual([]);
+  });
+
+  it('serves the published list from cache until a review is written', async () => {
+    const { token } = await createTestUser({
+      email: 'cache-client@example.com',
+      role: UserRole.Client,
+    });
+    const { token: adminToken } = await createTestUser({
+      email: 'cache-admin@example.com',
+      role: UserRole.Admin,
+    });
+
+    const created = await request(app)
+      .post('/api/v1/platform-reviews/create')
+      .set('Authorization', authHeader(token))
+      .send({ rating: 5, message: 'Cached review' });
+    const reviewId = created.body.data._id;
+
+    const published = await request(app)
+      .patch(`/api/v1/platform-reviews/${reviewId}/status`)
+      .set('Authorization', authHeader(adminToken))
+      .send({ status: PlatformReviewStatus.Published });
+    expect(published.status).toBe(200);
+
+    const first = await request(app).get('/api/v1/platform-reviews');
+    expect(first.body.data.totalReviews).toBe(1);
+    expect(first.body.data.averageRating).toBe(5);
+    expect(first.body.data.reviews[0].rating).toBe(5);
+
+    await PlatformReview.updateOne({ _id: reviewId }, { rating: 1 });
+
+    const cached = await request(app).get('/api/v1/platform-reviews');
+    expect(cached.body.data.totalReviews).toBe(1);
+    expect(cached.body.data.averageRating).toBe(5);
+    expect(cached.body.data.reviews[0].rating).toBe(5);
+
+    const written = await request(app)
+      .post('/api/v1/platform-reviews/create')
+      .set('Authorization', authHeader(token))
+      .send({ rating: 4, message: 'Clears the cache' });
+    expect(written.status).toBe(201);
+
+    const fresh = await request(app).get('/api/v1/platform-reviews');
+    expect(fresh.body.data.totalReviews).toBe(1);
+    expect(fresh.body.data.averageRating).toBe(1);
+    expect(fresh.body.data.reviews[0].rating).toBe(1);
+  });
+
+  it('reads later pages from the database', async () => {
+    const { token } = await createTestUser({
+      email: 'pages-client@example.com',
+      role: UserRole.Client,
+    });
+    const { token: adminToken } = await createTestUser({
+      email: 'pages-admin@example.com',
+      role: UserRole.Admin,
+    });
+
+    const publish = async (rating: number, message: string) => {
+      const created = await request(app)
+        .post('/api/v1/platform-reviews/create')
+        .set('Authorization', authHeader(token))
+        .send({ rating, message });
+      const published = await request(app)
+        .patch(`/api/v1/platform-reviews/${created.body.data._id}/status`)
+        .set('Authorization', authHeader(adminToken))
+        .send({ status: PlatformReviewStatus.Published });
+      expect(published.status).toBe(200);
+      return created.body.data._id as string;
+    };
+
+    const olderId = await publish(5, 'Older review');
+    const newerId = await publish(4, 'Newer review');
+
+    const firstPage = await request(app).get(
+      '/api/v1/platform-reviews?limit=1',
+    );
+    expect(firstPage.body.data.reviews[0]._id).toBe(newerId);
+    expect(firstPage.body.data.reviews[0].rating).toBe(4);
+    expect(firstPage.body.data.averageRating).toBe(4.5);
+
+    await PlatformReview.updateOne({ _id: newerId }, { rating: 1 });
+    await PlatformReview.updateOne({ _id: olderId }, { rating: 2 });
+
+    const cachedFirstPage = await request(app).get(
+      '/api/v1/platform-reviews?limit=1',
+    );
+    expect(cachedFirstPage.body.data.reviews[0].rating).toBe(4);
+    expect(cachedFirstPage.body.data.averageRating).toBe(4.5);
+
+    const secondPage = await request(app).get(
+      '/api/v1/platform-reviews?page=2&limit=1',
+    );
+    expect(secondPage.body.data.reviews[0]._id).toBe(olderId);
+    expect(secondPage.body.data.reviews[0].rating).toBe(2);
+    expect(secondPage.body.data.averageRating).toBe(4.5);
+
+    await PlatformReview.updateOne({ _id: olderId }, { rating: 3 });
+
+    const secondPageAgain = await request(app).get(
+      '/api/v1/platform-reviews?page=2&limit=1',
+    );
+    expect(secondPageAgain.body.data.reviews[0].rating).toBe(3);
+    expect(secondPageAgain.body.data.averageRating).toBe(4.5);
   });
 });

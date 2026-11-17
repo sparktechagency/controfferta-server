@@ -3,6 +3,7 @@ import { JwtPayload } from 'jsonwebtoken';
 import QueryBuilder from '../../builder/QueryBuilder';
 import ApiError from '../../../errors/ApiError';
 import { PlatformReviewStatus } from './platformReview.constant';
+import { PlatformReviewHelper } from './platformReview.helper';
 import { PlatformReview } from './platformReview.model';
 
 const userFields = 'firstName lastName';
@@ -18,6 +19,7 @@ const createPlatformReviewService = async (
     message: payload.message,
   });
 
+  await PlatformReviewHelper.clearPublishedReviewCache();
   return review.populate('user', userFields);
 };
 
@@ -36,6 +38,7 @@ const updatePlatformReviewStatusService = async (
     throw new ApiError(StatusCodes.NOT_FOUND, 'Platform review not found');
   }
 
+  await PlatformReviewHelper.clearPublishedReviewCache();
   return review;
 };
 
@@ -52,6 +55,7 @@ const deletePlatformReviewService = async (id: string) => {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Platform review not found');
   }
 
+  await PlatformReviewHelper.clearPublishedReviewCache();
   return review;
 };
 
@@ -70,6 +74,7 @@ const getPlatformReviewByIdService = async (id: string) => {
   return review;
 };
 
+// ---------------- list reviews ----------------
 const listReviews = async (
   filter: Record<string, unknown>,
   query: Record<string, unknown>,
@@ -89,12 +94,75 @@ const listReviews = async (
   return { data, pagination };
 };
 
+// ---------------- published review summary ----------------
+const publishedReviewSummary = async () => {
+  const [summary] = await PlatformReview.aggregate<{
+    totalReviews: number;
+    averageRating: number;
+  }>([
+    {
+      $match: {
+        isDeleted: false,
+        status: PlatformReviewStatus.Published,
+      },
+    },
+    {
+      $group: {
+        _id: null,
+        totalReviews: { $sum: 1 },
+        averageRating: { $avg: '$rating' },
+      },
+    },
+  ]);
+
+  return {
+    totalReviews: summary?.totalReviews ?? 0,
+    averageRating: summary ? Number(summary.averageRating.toFixed(1)) : 0,
+  };
+};
+
 // ---------------- get published platform reviews ----------------
-const getPlatformReviewsService = async (query: Record<string, unknown>) =>
-  listReviews(
-    { isDeleted: false, status: PlatformReviewStatus.Published },
-    query,
-  );
+const getPlatformReviewsService = async (query: Record<string, unknown>) => {
+  const version = await PlatformReviewHelper.cacheVersion();
+  const firstPage = PlatformReviewHelper.isFirstPage(query);
+  const listKey = PlatformReviewHelper.listCacheKey(version, query);
+  const summaryKey = PlatformReviewHelper.summaryCacheKey(version);
+  const [cachedList, cachedSummary] = await Promise.all([
+    firstPage
+      ? PlatformReviewHelper.readCache<Awaited<ReturnType<typeof listReviews>>>(
+        listKey,
+      )
+      : null,
+    PlatformReviewHelper.readCache<
+      Awaited<ReturnType<typeof publishedReviewSummary>>
+    >(summaryKey),
+  ]);
+
+  const [list, summary] = await Promise.all([
+    cachedList ??
+    listReviews(
+      { isDeleted: false, status: PlatformReviewStatus.Published },
+      query,
+    ).then(async result => {
+      if (firstPage) await PlatformReviewHelper.writeCache(listKey, result);
+      return result;
+    }),
+    cachedSummary ??
+    publishedReviewSummary().then(async result => {
+      await PlatformReviewHelper.writeCache(summaryKey, result);
+      return result;
+    }),
+  ]);
+
+  return {
+    data: {
+      totalReviews: summary.totalReviews,
+      averageRating: summary.averageRating,
+      reviews: list.data ?? [],
+    },
+    pagination: list.pagination,
+  };
+};
 
 // ---------------- get my platform reviews ----------------
 const getMyPlatformReviewsService = async (
