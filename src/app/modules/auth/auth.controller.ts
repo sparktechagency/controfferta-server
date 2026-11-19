@@ -91,7 +91,7 @@ const changePassword = catchAsync(async (req: Request, res: Response) => {
 const logout = catchAsync(async (req: Request, res: Response) => {
   const sessionId = req.body.sessionId || req.user.sid;
   await AuthService.logoutFromDB(req.user.id, sessionId);
-  if (isBrowserRequest(req)) clearAuthCookies(res);
+  if (isBrowserRequest(req)) clearAuthCookies(req, res);
 
   sendResponse(res, {
     success: true,
@@ -103,7 +103,7 @@ const logout = catchAsync(async (req: Request, res: Response) => {
 // ------------------- logout all -------------------
 const logoutAll = catchAsync(async (req: Request, res: Response) => {
   await AuthService.logoutAllFromDB(req.user.id);
-  if (isBrowserRequest(req)) clearAuthCookies(res);
+  if (isBrowserRequest(req)) clearAuthCookies(req, res);
 
   sendResponse(res, {
     success: true,

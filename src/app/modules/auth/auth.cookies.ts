@@ -16,7 +16,7 @@ const EXPIRE_UNITS_MS: Record<string, number> = {
   d: 24 * 60 * 60 * 1000,
 };
 
-// Browsers and WebViews send these headers. Page script cannot. Native apps omit them.
+// Browsers and WebViews send these. Page script cannot. Native apps omit them.
 export const isBrowserRequest = (req: Request) =>
   Boolean(
     req.get('sec-fetch-mode') ||
@@ -33,13 +33,14 @@ const parseUrl = (value?: string) => {
   }
 };
 
+const isLocalHostname = (hostname: string) =>
+  hostname === 'localhost' ||
+  hostname.endsWith('.localhost') ||
+  hostname === '127.0.0.1';
+
 // localhost and an IP are their own site. Other hosts use the last two labels.
 const siteKey = (hostname: string) => {
-  if (
-    hostname === 'localhost' ||
-    hostname.endsWith('.localhost') ||
-    /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)
-  ) {
+  if (isLocalHostname(hostname) || /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) {
     return hostname;
   }
 
@@ -51,8 +52,18 @@ const siteKey = (hostname: string) => {
 const hostnameOf = (value?: string) =>
   parseUrl(value)?.hostname.toLowerCase() ?? '';
 
-// A web app on another site forces SameSite=None for every client.
-const isCrossSite = () => {
+const isLocalhostOrigin = (origin: string) =>
+  isLocalHostname(hostnameOf(origin));
+
+const requestIsHttps = (req?: Request) => {
+  if (!req) return false;
+  if (req.secure) return true;
+  const proto = req.get('x-forwarded-proto')?.split(',')[0]?.trim();
+  return proto === 'https';
+};
+
+// Configured web apps on another site than the API.
+const isConfiguredCrossSite = () => {
   const backend = hostnameOf(config.backend_url);
   if (!backend) return false;
 
@@ -71,66 +82,84 @@ const maxAgeMs = (expiresIn: string | undefined, fallback: string) => {
 };
 
 // Omit maxAge when clearing so the browser drops the cookie immediately.
-const cookieOptions = (maxAge?: number) => {
-  const sameSite: 'lax' | 'none' = isCrossSite() ? 'none' : 'lax';
-  const httpsBackend = (config.backend_url || '').startsWith('https://');
+const cookieOptions = (req?: Request, maxAge?: number) => {
+  // Plain HTTP cannot use Secure or SameSite=None.
+  if (!requestIsHttps(req)) {
+    return {
+      httpOnly: true,
+      path: API_PATH,
+      sameSite: 'lax' as const,
+      secure: false,
+      ...(maxAge === undefined ? {} : { maxAge }),
+    };
+  }
+
+  // Localhost → remote HTTPS API needs None even when FE/BE share a site in config.
+  const remoteApi = !isLocalHostname(hostnameOf(config.backend_url));
+  const crossSite =
+    isConfiguredCrossSite() ||
+    (isLocalhostOrigin(req?.get('origin') || '') && remoteApi);
+  const sameSite: 'lax' | 'none' = crossSite ? 'none' : 'lax';
+  const secure = sameSite === 'none' || config.node_env === 'production';
 
   return {
     httpOnly: true,
     path: API_PATH,
     sameSite,
-    secure:
-      sameSite === 'none' || httpsBackend || config.node_env === 'production',
+    secure,
     ...(maxAge === undefined ? {} : { maxAge }),
   };
 };
 
 export const setAuthCookies = (
+  req: Request,
   res: Response,
   tokens: { accessToken: string; refreshToken: string },
 ) => {
   res.cookie(
     AUTH_COOKIE.access,
     tokens.accessToken,
-    cookieOptions(maxAgeMs(config.jwt.jwt_expire_in, '1d')),
+    cookieOptions(req, maxAgeMs(config.jwt.jwt_expire_in, '1d')),
   );
   res.cookie(
     AUTH_COOKIE.refresh,
     tokens.refreshToken,
-    cookieOptions(maxAgeMs(config.jwt.jwt_refresh_expire_in, '7d')),
+    cookieOptions(req, maxAgeMs(config.jwt.jwt_refresh_expire_in, '7d')),
   );
 };
 
-export const clearAuthCookies = (res: Response) => {
-  res.clearCookie(AUTH_COOKIE.access, cookieOptions());
-  res.clearCookie(AUTH_COOKIE.refresh, cookieOptions());
+export const clearAuthCookies = (req: Request, res: Response) => {
+  res.clearCookie(AUTH_COOKIE.access, cookieOptions(req));
+  res.clearCookie(AUTH_COOKIE.refresh, cookieOptions(req));
 };
 
-// Website, dashboard, and this API. Empty or invalid URLs are skipped.
+// localhost → remote http API cannot rely on cookies; return Bearer tokens too.
+export const browserNeedsTokenBody = (req: Request) => {
+  if (requestIsHttps(req)) return false;
+  if (!isLocalhostOrigin(req.get('origin') || '')) return false;
+
+  const requestHost = String(req.get('host') || '')
+    .split(':')[0]
+    .toLowerCase();
+  return Boolean(requestHost) && !isLocalHostname(requestHost);
+};
+
+// Website, dashboard, API, plus CORS_EXTRA_ORIGINS. Empty or invalid URLs are skipped.
 const trustedOrigins = () =>
-  [config.frontend_url, config.dashboard_url, config.backend_url].flatMap(
-    value => {
-      const origin = parseUrl(value)?.origin;
-      return origin ? [origin] : [];
-    },
-  );
-
-// Development may call from any localhost port.
-const isDevLocalhost = (origin: string) => {
-  if (config.node_env !== 'development') return false;
-
-  const hostname = parseUrl(origin)?.hostname.toLowerCase() ?? '';
-  return (
-    hostname === 'localhost' ||
-    hostname.endsWith('.localhost') ||
-    hostname === '127.0.0.1'
-  );
-};
+  [
+    config.frontend_url,
+    config.dashboard_url,
+    config.backend_url,
+    ...config.cors_extra_origins,
+  ].flatMap(value => {
+    const origin = parseUrl(value)?.origin;
+    return origin ? [origin] : [];
+  });
 
 export const isTrustedOrigin = (origin: string) =>
-  trustedOrigins().includes(origin) || isDevLocalhost(origin);
+  trustedOrigins().includes(origin) || isLocalhostOrigin(origin);
 
-// The browser sends the refresh token as a cookie. Copy it into the body for validation.
+// Copy the refresh cookie into the body for Zod validation.
 export const preferRefreshCookie = (
   req: Request,
   _res: Response,

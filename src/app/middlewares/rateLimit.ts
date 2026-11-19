@@ -38,6 +38,8 @@ export interface RateLimitOptions {
   max: number;
   /** Custom error response message when the limit is exceeded */
   message?: string;
+  /** Override the default user / device / IP key when a route needs its own bucket */
+  keyGenerator?: (req: Request) => string;
 }
 
 /**
@@ -51,6 +53,7 @@ export const rateLimiter = ({
   windowMs = 60 * 1000, // 1 minute
   max = 10, // 10 requests per minute
   message = 'Too many requests. Please slow down and try again later.',
+  keyGenerator,
 }: RateLimitOptions) => {
   return rateLimit({
     windowMs,
@@ -62,21 +65,28 @@ export const rateLimiter = ({
       message,
     },
     keyGenerator: (req: Request): string => {
+      if (keyGenerator) return keyGenerator(req);
+
       // 1. Authenticated User ID (Most accurate)
       const userId = (req as any).user?.id?.toString();
       if (userId) return `user:${userId}`;
 
       // 2. Custom Device/Browser ID Header (Sent by frontend if available)
-      const deviceId = req.headers['x-device-id'] || (req as any).cookies?.deviceId;
+      const deviceId =
+        req.headers['x-device-id'] || (req as any).cookies?.deviceId;
       if (deviceId) return `device:${deviceId}`;
 
-      // 3. Fallback: Combine IP with a short hash of the User-Agent 
+      // 3. Fallback: Combine IP with a short hash of the User-Agent
       // (Helps separate different browsers sharing the same IP address)
       const ip = ipKeyGenerator(req.ip as string) || 'unknown-ip';
       const userAgent = req.headers['user-agent'] || 'unknown-ua';
 
       // Create a quick short hash of the user agent
-      const uaHash = crypto.createHash('md5').update(userAgent).digest('hex').substring(0, 8);
+      const uaHash = crypto
+        .createHash('md5')
+        .update(userAgent)
+        .digest('hex')
+        .substring(0, 8);
 
       return `ip-ua:${ip}:${uaHash}`;
     },

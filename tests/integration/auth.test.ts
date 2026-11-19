@@ -103,13 +103,13 @@ describe('Auth API', () => {
 
     it('returns 429 after too many login attempts', async () => {
       let lastStatus = 0;
-      for (let attempt = 0; attempt < 11; attempt += 1) {
+      for (let attempt = 0; attempt < 16; attempt += 1) {
         const res = await request(app).post('/api/v1/auth/login').send({
           email: testUserData.email,
           password: 'WrongPassword999!',
         });
         lastStatus = res.status;
-        if (attempt < 10) {
+        if (attempt < 15) {
           expect(res.status).toBe(400);
         }
       }
@@ -173,6 +173,73 @@ describe('Auth API', () => {
       expect(cookies).toMatch(/HttpOnly/);
       expect(cookies).toMatch(/Path=\/api(;|\n|$)/);
       expect(cookies).not.toMatch(/Path=\/api\/v/);
+      // Local http must keep cookies even if BACKEND_URL is https in .env.
+      expect(cookies).not.toMatch(/Secure/i);
+    });
+
+    it('sets cross-site cookies when a localhost frontend hits a remote HTTPS API', async () => {
+      const previousBackend = config.backend_url;
+      config.backend_url = 'https://api.controfferta.test';
+
+      try {
+        const res = await request(app)
+          .post('/api/v1/auth/login')
+          .set({
+            Origin: 'http://localhost:3000',
+            'X-Forwarded-Proto': 'https',
+            'Sec-Fetch-Site': 'cross-site',
+            'Sec-Fetch-Mode': 'cors',
+            'Sec-Fetch-Dest': 'empty',
+          })
+          .send({
+            email: testUserData.email,
+            password: testUserData.password,
+          });
+
+        expect(res.status).toBe(200);
+        const cookies = cookieHeader(res.headers).join('\n');
+        expect(cookies).toMatch(/SameSite=None/i);
+        expect(cookies).toMatch(/Secure/i);
+      } finally {
+        config.backend_url = previousBackend;
+      }
+    });
+
+    it('never sets Secure or SameSite=None cookies on plain HTTP', async () => {
+      const previousBackend = config.backend_url;
+      const previousFrontend = config.frontend_url;
+      // Config looks cross-site, but the response is still http.
+      config.frontend_url = 'http://localhost:3000';
+      config.backend_url = 'http://10.10.26.188:5013';
+
+      try {
+        const res = await request(app)
+          .post('/api/v1/auth/login')
+          .set({
+            Origin: 'http://localhost:3000',
+            Host: '10.10.26.188:5013',
+            'Sec-Fetch-Site': 'cross-site',
+            'Sec-Fetch-Mode': 'cors',
+            'Sec-Fetch-Dest': 'empty',
+          })
+          .send({
+            email: testUserData.email,
+            password: testUserData.password,
+          });
+
+        expect(res.status).toBe(200);
+        const cookies = cookieHeader(res.headers).join('\n');
+        expect(cookies).toMatch(/accessToken=/);
+        expect(cookies).toMatch(/SameSite=Lax/i);
+        expect(cookies).not.toMatch(/Secure/i);
+        expect(cookies).not.toMatch(/SameSite=None/i);
+        // localhost → LAN http cannot rely on cookies; return Bearer tokens too.
+        expect(res.body.data.accessToken).toEqual(expect.any(String));
+        expect(res.body.data.refreshToken).toEqual(expect.any(String));
+      } finally {
+        config.backend_url = previousBackend;
+        config.frontend_url = previousFrontend;
+      }
     });
 
     it('logs in a browser from an unknown origin', async () => {
@@ -541,6 +608,81 @@ describe('Auth API', () => {
         `otp:attempts:${user._id.toString()}`,
         5 * 60,
       );
+    });
+
+    it('keeps verify available after two locked OTPs when a new code is sent', async () => {
+      const { user } = await createTestUser({
+        email: 'verify-budget@example.com',
+        isEmailVerified: false,
+      });
+      harness().queueAddSpy.mockClear();
+
+      const clearOtpResendGap = () => {
+        const rateHits = harness().redisMock.rateHits;
+        if (!rateHits) return;
+        for (const key of [...rateHits.keys()]) {
+          if (String(key).includes('auth_otp_resend_gap')) rateHits.delete(key);
+        }
+      };
+
+      const burnOtp = async () => {
+        clearOtpResendGap();
+        const sent = await request(app)
+          .post('/api/v1/auth/forget-password')
+          .send({ email: user.email });
+        expect(sent.status).toBe(200);
+
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          const wrong = await request(app)
+            .post('/api/v1/auth/verify-email')
+            .send({ email: user.email, oneTimeCode: 1 });
+          expect(wrong.status).toBe(400);
+        }
+      };
+
+      await burnOtp();
+      await burnOtp();
+      clearOtpResendGap();
+
+      const resent = await request(app)
+        .post('/api/v1/auth/forget-password')
+        .send({ email: user.email });
+      expect(resent.status).toBe(200);
+
+      const otp = Number(
+        String(harness().queueAddSpy.mock.calls.at(-1)?.[1]?.html).match(
+          /letter-spacing: 6px;[\s\S]*?>\s*(\d{6})/,
+        )?.[1],
+      );
+
+      const verified = await request(app)
+        .post('/api/v1/auth/verify-email')
+        .send({ email: user.email, oneTimeCode: otp });
+      expect(verified.status).toBe(200);
+      expect(verified.body.message).toBe('Email verify successfully');
+    });
+
+    it('rejects a second OTP send within the resend gap', async () => {
+      const { user } = await createTestUser({
+        email: 'resend-gap@example.com',
+        isEmailVerified: false,
+      });
+
+      const first = await request(app)
+        .post('/api/v1/auth/forget-password')
+        .send({ email: user.email });
+      expect(first.status).toBe(200);
+
+      const second = await request(app)
+        .post('/api/v1/auth/forget-password')
+        .send({ email: user.email });
+      expect(second.status).toBe(429);
+      expect(second.body.success).toBe(false);
+      expect(second.body.message).toBe(
+        'Please wait before requesting another code.',
+      );
+      expect(second.headers['retry-after']).toEqual(expect.any(String));
+      expect(Number(second.headers['retry-after'])).toBeGreaterThan(0);
     });
   });
 

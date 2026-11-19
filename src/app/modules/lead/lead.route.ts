@@ -42,7 +42,6 @@ router.delete(
 // get lead feed
 router.get(
   '/',
-  auth(UserRole.Provider),
   validateRequest(LeadValidations.leadFeedValidation),
   LeadController.getLeadFeedController,
 );

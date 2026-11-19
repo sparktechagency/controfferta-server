@@ -9,6 +9,8 @@ export type TestHarness = {
     pipeline: ReturnType<(typeof import('vitest'))['vi']['fn']>;
     zrangebyscore: ReturnType<(typeof import('vitest'))['vi']['fn']>;
     zrem: ReturnType<(typeof import('vitest'))['vi']['fn']>;
+    rateHits?: Map<string, number>;
+    redisStore?: Map<string, string>;
   };
   stripeMock: {
     accounts: { create: ReturnType<(typeof import('vitest'))['vi']['fn']> };

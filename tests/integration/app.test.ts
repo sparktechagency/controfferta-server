@@ -37,7 +37,7 @@ describe('HTTP edge', () => {
     expect(blocked.headers['access-control-allow-origin']).toBeUndefined();
   });
 
-  it('allows the dashboard and any localhost origin in development', async () => {
+  it('allows the dashboard and any localhost origin', async () => {
     const previousDashboard = config.dashboard_url;
     const previousEnv = config.node_env;
     config.dashboard_url = 'https://dashboard.controfferta.test';
@@ -59,12 +59,49 @@ describe('HTTP edge', () => {
       );
 
       config.node_env = 'production';
-      const blocked = await request(app)
+      const productionLocal = await request(app)
         .get('/')
         .set('Origin', 'http://127.0.0.1:3001');
-      expect(blocked.headers['access-control-allow-origin']).toBeUndefined();
+      expect(productionLocal.headers['access-control-allow-origin']).toBe(
+        'http://127.0.0.1:3001',
+      );
     } finally {
       config.dashboard_url = previousDashboard;
+      config.node_env = previousEnv;
+    }
+  });
+
+  it('allows origins listed in CORS_EXTRA_ORIGINS', async () => {
+    const previousExtra = config.cors_extra_origins;
+    const previousEnv = config.node_env;
+    config.node_env = 'production';
+    config.cors_extra_origins = [
+      'http://10.10.26.188:3000',
+      'https://preview.example.com',
+    ];
+
+    try {
+      const lan = await request(app)
+        .get('/')
+        .set('Origin', 'http://10.10.26.188:3000');
+      expect(lan.headers['access-control-allow-origin']).toBe(
+        'http://10.10.26.188:3000',
+      );
+      expect(lan.headers['access-control-allow-credentials']).toBe('true');
+
+      const preview = await request(app)
+        .get('/')
+        .set('Origin', 'https://preview.example.com');
+      expect(preview.headers['access-control-allow-origin']).toBe(
+        'https://preview.example.com',
+      );
+
+      const blocked = await request(app)
+        .get('/')
+        .set('Origin', 'https://evil.example');
+      expect(blocked.headers['access-control-allow-origin']).toBeUndefined();
+    } finally {
+      config.cors_extra_origins = previousExtra;
       config.node_env = previousEnv;
     }
   });

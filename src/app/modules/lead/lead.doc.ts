@@ -35,7 +35,6 @@ export function registerLeadDocs() {
     path: '/leads',
     summary: 'Browse accepted leads',
     query: LeadValidations.leadFeedValidation.shape.query,
-    isAuth: true,
   });
 
   registerLead({

@@ -27,6 +27,7 @@ A visitor submits a project request. An admin accepts it onto the public lead fe
 - [Environment Configuration](#-environment-configuration)
 - [Running the Application](#-running-the-application)
 - [API Documentation (OpenAPI / Swagger)](#-api-documentation-openapi--swagger)
+- [CORS and cookies](#-cors-and-cookies)
 - [Scaffolding New Modules](#-scaffolding-new-modules)
 - [Testing & Quality Assurance](#-testing--quality-assurance)
 - [Real-Time Events](#-real-time-events)
@@ -223,7 +224,7 @@ src/
 
 - **Node.js** v20 or newer. The Docker image uses Node 22.
 - **npm**
-- **MongoDB**
+- **MongoDB** as a replica set (even a single node). Registration and other writes use transactions.
 - **Redis** v6 or newer, for BullMQ and rate limits
 - **Elasticsearch** 8.x
 - **Docker & Docker Compose**, optional, for the containerized server
@@ -263,6 +264,7 @@ IP_ADDRESS=127.0.0.1
 FRONTEND_URL=http://localhost:3000
 DASHBOARD_URL=http://localhost:3001
 BACKEND_URL=http://localhost:5001
+CORS_EXTRA_ORIGINS=               # optional comma-separated extra CORS origins
 MEDIA_SERVER_URL=http://localhost:5001
 LOGO_URL=
 
@@ -359,7 +361,11 @@ The OpenAPI 3.0 document is generated from the Zod schemas with `@asteasolutions
 - **Swagger UI:** [http://localhost:5001/api-docs](http://localhost:5001/api-docs)
 - **OpenAPI JSON:** [http://localhost:5001/api-docs/v1.json](http://localhost:5001/api-docs/v1.json)
 
-Send `Authorization: Bearer <token>` on protected routes.
+Send `Authorization: Bearer <token>` on protected routes. Browser clients can use HttpOnly cookies instead — see [CORS and cookies](#-cors-and-cookies).
+
+### CORS and cookies
+
+Browsers and native apps authenticate differently. Trusted origins, `credentials: 'include'`, SameSite/Secure rules, and the localhost → LAN Bearer fallback are documented in [`docs/cors-and-cookies.md`](docs/cors-and-cookies.md).
 
 ### Primary Route Endpoints
 

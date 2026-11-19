@@ -13,6 +13,10 @@ export default {
   frontend_url: process.env.FRONTEND_URL,
   dashboard_url: process.env.DASHBOARD_URL,
   backend_url: process.env.BACKEND_URL,
+  cors_extra_origins: String(process.env.CORS_EXTRA_ORIGINS || '')
+    .split(',')
+    .map(value => value.trim())
+    .filter(Boolean),
   media_server_url: process.env.MEDIA_SERVER_URL,
   logo_url: process.env.LOGO_URL,
   bcrypt_salt_rounds: process.env.BCRYPT_SALT_ROUNDS,

@@ -7,7 +7,11 @@ import { jwtHelper } from '../../../helpers/jwtHelper';
 import sendResponse from '../../../shared/sendResponse';
 import { getOtpAttempts, recordWrongOtp } from '../../../utils/otp';
 import { LOCKED_OTP_MESSAGE, OTP_ATTEMPT_LIMIT } from './auth.constant';
-import { isBrowserRequest, setAuthCookies } from './auth.cookies';
+import {
+  browserNeedsTokenBody,
+  isBrowserRequest,
+  setAuthCookies,
+} from './auth.cookies';
 import { SessionTokens, SessionClient, SessionUser } from './auth.interface';
 import { AuthSession } from './auth.session';
 
@@ -82,12 +86,18 @@ const sendSessionTokens = (
   tokens: SessionTokens,
 ) => {
   if (isBrowserRequest(req)) {
-    setAuthCookies(res, tokens);
+    setAuthCookies(req, res, tokens);
+    // localhost → LAN/http API cannot keep cross-site cookies. Return tokens too.
+    const includeTokens = browserNeedsTokenBody(req);
     sendResponse(res, {
       success: true,
       statusCode: StatusCodes.OK,
       message,
       data: {
+        ...(includeTokens && {
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+        }),
         sessionId: tokens.sessionId,
         role: tokens.role,
         _id: tokens._id,

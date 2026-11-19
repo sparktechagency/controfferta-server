@@ -10,19 +10,10 @@ import { createTestUser } from '../helpers/user.helper';
 
 describe('Lead API', () => {
   it('rejects a lead feed page above 60 and an unknown sort', async () => {
-    const { token } = await createTestUser({
-      email: 'provider.limit@example.com',
-      role: UserRole.Provider,
-    });
-
-    const allowed = await request(app)
-      .get('/api/v1/leads?limit=60')
-      .set('Authorization', authHeader(token));
+    const allowed = await request(app).get('/api/v1/leads?limit=60');
     expect(allowed.status).toBe(200);
 
-    const overLimit = await request(app)
-      .get('/api/v1/leads?limit=61')
-      .set('Authorization', authHeader(token));
+    const overLimit = await request(app).get('/api/v1/leads?limit=61');
     expect(overLimit.status).toBe(400);
     expect(overLimit.body.success).toBe(false);
     expect(overLimit.body.errorMessages).toEqual(
@@ -34,9 +25,7 @@ describe('Lead API', () => {
       ]),
     );
 
-    const badSort = await request(app)
-      .get('/api/v1/leads?sort=password')
-      .set('Authorization', authHeader(token));
+    const badSort = await request(app).get('/api/v1/leads?sort=password');
     expect(badSort.status).toBe(400);
     expect(badSort.body.success).toBe(false);
     expect(badSort.body.errorMessages).toEqual(
@@ -108,12 +97,14 @@ describe('Lead API', () => {
     const leadId = created.body.data._id;
 
     const noToken = await request(app).get('/api/v1/leads');
-    expect(noToken.status).toBe(401);
+    expect(noToken.status).toBe(200);
+    expect(noToken.body.data).toEqual([]);
 
     const clientFeed = await request(app)
       .get('/api/v1/leads')
       .set('Authorization', authHeader(clientToken));
-    expect(clientFeed.status).toBe(403);
+    expect(clientFeed.status).toBe(200);
+    expect(clientFeed.body.data).toEqual([]);
 
     const hiddenFeed = await request(app)
       .get('/api/v1/leads?searchTerm=Milano')
