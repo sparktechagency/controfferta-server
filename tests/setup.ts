@@ -185,6 +185,16 @@ const state = vi.hoisted(() => {
         });
       }),
     },
+    balanceTransactions: {
+      retrieve: vi.fn(function retrieve(id?: string) {
+        return Promise.resolve({
+          id: id || 'txn_test_mock123',
+          amount: 5000,
+          fee: 150,
+          net: 4850,
+        });
+      }),
+    },
     webhooks: {
       constructEvent: vi.fn(function constructEvent(_body, signature) {
         if (signature && String(signature).includes('invalid')) {

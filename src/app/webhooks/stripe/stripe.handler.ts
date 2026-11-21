@@ -39,6 +39,10 @@ export async function stripeEventHandler(event: Stripe.Event) {
         await StripeWebhookServices.onCheckoutSessionExpired(event);
         break;
 
+      case 'charge.updated':
+        await StripeWebhookServices.onChargeUpdated(event);
+        break;
+
       case 'charge.refunded':
         await StripeWebhookServices.onRefundSuccess(event);
         break;

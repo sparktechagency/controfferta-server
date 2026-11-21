@@ -52,15 +52,36 @@ const onCheckoutSessionCompleted = async (event: Stripe.Event) => {
 
   // 2. Capture the Stripe Payment Intent ID (Crucial for processing future refunds)
   const paymentIntentId = session.payment_intent as string;
-  const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId, {
-    expand: ['latest_charge.balance_transaction'],
-  });
-  const balanceTransaction = (paymentIntent.latest_charge as Stripe.Charge)
-    ?.balance_transaction as Stripe.BalanceTransaction;
+  let balanceTransaction: Stripe.BalanceTransaction | null = null;
+  if (paymentIntentId) {
+    try {
+      const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId, {
+        expand: ['latest_charge.balance_transaction'],
+      });
+      const charge = paymentIntent.latest_charge as Stripe.Charge | null;
+      if (
+        charge &&
+        typeof charge === 'object' &&
+        charge.balance_transaction &&
+        typeof charge.balance_transaction === 'object'
+      ) {
+        balanceTransaction =
+          charge.balance_transaction as Stripe.BalanceTransaction;
+      }
+    } catch (err: any) {
+      console.warn(
+        `[Stripe Webhook] Could not retrieve balance transaction:`,
+        err.message,
+      );
+    }
+  }
 
   // 3. Format financial data
-  const totalAmount = balanceTransaction.amount / 100;
-  const gatewayFee = balanceTransaction?.fee / 100 || 0;
+  const totalAmount =
+    (session.amount_total ??
+      balanceTransaction?.amount ??
+      0) / 100;
+  const gatewayFee = (balanceTransaction?.fee ?? 0) / 100;
   const platformFeePercentage = 0;
   const platformFee = (totalAmount * platformFeePercentage) / 100;
   const netAmount = totalAmount - platformFee;
@@ -147,16 +168,37 @@ const onAsyncPaymentFailed = async (event: Stripe.Event) => {
   }
 
   const paymentIntentId = session.payment_intent as string;
-  const paymentIntent = await stripe.paymentIntents.retrieve(
-    paymentIntentId,
-    {
-      expand: ['latest_charge.balance_transaction'],
-    },
-  );
-  const balanceTransaction = (paymentIntent.latest_charge as Stripe.Charge)
-    ?.balance_transaction as Stripe.BalanceTransaction;
-  const totalAmount = balanceTransaction.amount / 100;
-  const gatewayFee = balanceTransaction?.fee / 100 || 0;
+  let balanceTransaction: Stripe.BalanceTransaction | null = null;
+  if (paymentIntentId) {
+    try {
+      const paymentIntent = await stripe.paymentIntents.retrieve(
+        paymentIntentId,
+        {
+          expand: ['latest_charge.balance_transaction'],
+        },
+      );
+      const charge = paymentIntent.latest_charge as Stripe.Charge | null;
+      if (
+        charge &&
+        typeof charge === 'object' &&
+        charge.balance_transaction &&
+        typeof charge.balance_transaction === 'object'
+      ) {
+        balanceTransaction =
+          charge.balance_transaction as Stripe.BalanceTransaction;
+      }
+    } catch (err: any) {
+      console.warn(
+        `[Stripe Webhook] Could not retrieve balance transaction:`,
+        err.message,
+      );
+    }
+  }
+  const totalAmount =
+    (session.amount_total ??
+      balanceTransaction?.amount ??
+      0) / 100;
+  const gatewayFee = (balanceTransaction?.fee ?? 0) / 100;
   const platformFeePercentage = 0;
   const platformFee = (totalAmount * platformFeePercentage) / 100;
   const netAmount = totalAmount - platformFee;
@@ -231,16 +273,37 @@ const onCheckoutSessionExpired = async (event: Stripe.Event) => {
   }
 
   const paymentIntentId = session.payment_intent as string;
-  const paymentIntent = await stripe.paymentIntents.retrieve(
-    paymentIntentId,
-    {
-      expand: ['latest_charge.balance_transaction'],
-    },
-  );
-  const balanceTransaction = (paymentIntent.latest_charge as Stripe.Charge)
-    ?.balance_transaction as Stripe.BalanceTransaction;
-  const totalAmount = balanceTransaction.amount / 100;
-  const gatewayFee = balanceTransaction?.fee / 100 || 0;
+  let balanceTransaction: Stripe.BalanceTransaction | null = null;
+  if (paymentIntentId) {
+    try {
+      const paymentIntent = await stripe.paymentIntents.retrieve(
+        paymentIntentId,
+        {
+          expand: ['latest_charge.balance_transaction'],
+        },
+      );
+      const charge = paymentIntent.latest_charge as Stripe.Charge | null;
+      if (
+        charge &&
+        typeof charge === 'object' &&
+        charge.balance_transaction &&
+        typeof charge.balance_transaction === 'object'
+      ) {
+        balanceTransaction =
+          charge.balance_transaction as Stripe.BalanceTransaction;
+      }
+    } catch (err: any) {
+      console.warn(
+        `[Stripe Webhook] Could not retrieve balance transaction:`,
+        err.message,
+      );
+    }
+  }
+  const totalAmount =
+    (session.amount_total ??
+      balanceTransaction?.amount ??
+      0) / 100;
+  const gatewayFee = (balanceTransaction?.fee ?? 0) / 100;
   const platformFeePercentage = 0;
   const platformFee = (totalAmount * platformFeePercentage) / 100;
   const netAmount = totalAmount - platformFee;
@@ -298,6 +361,62 @@ const onCheckoutSessionExpired = async (event: Stripe.Event) => {
       error.message,
     );
     throw error;
+  }
+};
+
+
+// ----------------- on charge updated -----------------
+const onChargeUpdated = async (event: Stripe.Event) => {
+  const charge = event.data.object as Stripe.Charge;
+
+  let balanceTransaction: Stripe.BalanceTransaction | null = null;
+  if (
+    typeof charge.balance_transaction === 'object' &&
+    charge.balance_transaction !== null
+  ) {
+    balanceTransaction = charge.balance_transaction as Stripe.BalanceTransaction;
+  } else if (typeof charge.balance_transaction === 'string') {
+    try {
+      balanceTransaction = await stripe.balanceTransactions.retrieve(
+        charge.balance_transaction,
+      );
+    } catch (err: any) {
+      console.warn(
+        `[Stripe Webhook] Failed to retrieve balance transaction ${charge.balance_transaction}:`,
+        err.message,
+      );
+    }
+  }
+
+  if (!balanceTransaction) {
+    return;
+  }
+
+  const gatewayFee = (balanceTransaction.fee ?? 0) / 100;
+  const paymentIntentId =
+    typeof charge.payment_intent === 'string'
+      ? charge.payment_intent
+      : charge.payment_intent?.id;
+
+  const candidateIds = [paymentIntentId, charge.id].filter(Boolean) as string[];
+
+  const transaction = await Transaction.findOneAndUpdate(
+    {
+      gateway: TransactionGateway.Stripe,
+      gatewayReferenceId: { $in: candidateIds },
+    },
+    {
+      $set: {
+        gatewayFee,
+      },
+    },
+    { new: true },
+  );
+
+  if (transaction) {
+    console.log(
+      `[Stripe Webhook Success] Updated gatewayFee to ${gatewayFee} for transaction ${transaction._id}`,
+    );
   }
 };
 
@@ -638,4 +757,5 @@ export const StripeWebhookServices = {
   onAccountUpdated,
   onTransferCreated,
   onTransferReversed,
+  onChargeUpdated,
 };

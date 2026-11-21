@@ -45,6 +45,14 @@ export const stripeMock = {
       available: [{ amount: 100000, currency: 'usd' }],
     }),
   },
+  balanceTransactions: {
+    retrieve: vi.fn().mockResolvedValue({
+      id: 'txn_test_mock123',
+      amount: 5000,
+      fee: 150,
+      net: 4850,
+    }),
+  },
   webhooks: {
     constructEvent: vi.fn().mockImplementation((_body, signature) => {
       if (signature && String(signature).includes('invalid')) {

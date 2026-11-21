@@ -73,4 +73,107 @@ describe('POST /webhooks/stripe', () => {
     expect(await StripeEvent.countDocuments()).toBe(1);
     expect(await Transaction.countDocuments()).toBe(1);
   });
+
+  it('handles checkout session completed when balance_transaction is null', async () => {
+    harness().stripeMock.paymentIntents.retrieve.mockResolvedValueOnce({
+      id: 'pi_test_null_bt',
+      latest_charge: {
+        id: 'ch_test_null_bt',
+        balance_transaction: null,
+      },
+    });
+
+    harness().stripeMock.webhooks.constructEvent.mockReturnValueOnce({
+      id: 'evt_test_null_bt',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_test_null_bt',
+          payment_status: 'paid',
+          currency: 'usd',
+          amount_total: 7500,
+          payment_intent: 'pi_test_null_bt',
+          payment_method_types: ['card'],
+          metadata: {
+            userId: '665f1234567890abcdef1234',
+            referenceType: 'Order',
+            referenceId: '665f1234567890abcdef9999',
+          },
+        },
+      },
+    });
+
+    const res = await request(app)
+      .post('/webhooks/stripe')
+      .set('Content-Type', 'application/json')
+      .set('stripe-signature', 't=1,v1=abc')
+      .send('{}');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ received: true });
+
+    const txn = await Transaction.findOne({
+      gatewayReferenceId: 'pi_test_null_bt',
+    });
+    expect(txn?.amount).toBe(75);
+    expect(txn?.gatewayFee).toBe(0);
+    expect(txn?.netAmount).toBe(75);
+  });
+
+  it('updates gateway fee on charge.updated event', async () => {
+    // 1. Setup existing transaction with initial 0 fee
+    await Transaction.create({
+      uid: 'TXN-CHARGE-UPDATED',
+      user: '665f1234567890abcdef1234',
+      reference: {
+        type: 'Order',
+        id: '665f1234567890abcdef5678',
+      },
+      type: 'payment',
+      gateway: 'stripe',
+      gatewayReferenceId: 'pi_test_charge_update_123',
+      paymentMethod: 'card',
+      amount: 100,
+      gatewayFee: 0,
+      platformFeePercentage: 0,
+      platformFee: 0,
+      netAmount: 100,
+      currency: 'USD',
+      status: 'completed',
+      isPaid: true,
+      paidAt: new Date(),
+    });
+
+    // 2. Mock constructEvent to return charge.updated
+    harness().stripeMock.webhooks.constructEvent.mockReturnValueOnce({
+      id: 'evt_test_charge_updated',
+      type: 'charge.updated',
+      data: {
+        object: {
+          id: 'ch_test_charge_update_123',
+          payment_intent: 'pi_test_charge_update_123',
+          balance_transaction: {
+            id: 'txn_test_bt_123',
+            amount: 10000,
+            fee: 320, // $3.20 fee
+            net: 9680,
+          },
+        },
+      },
+    });
+
+    const res = await request(app)
+      .post('/webhooks/stripe')
+      .set('Content-Type', 'application/json')
+      .set('stripe-signature', 't=1,v1=abc')
+      .send('{}');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ received: true });
+
+    const updatedTxn = await Transaction.findOne({
+      gatewayReferenceId: 'pi_test_charge_update_123',
+    });
+    expect(updatedTxn?.gatewayFee).toBe(3.2);
+  });
 });
