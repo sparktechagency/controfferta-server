@@ -20,6 +20,7 @@ import {
   TransactionType,
 } from '../transaction/transaction.constants';
 import { Transaction } from '../transaction/transaction.model';
+import { TransactionServices } from '../transaction/transaction.service';
 import { UserRole } from '../user/user.constant';
 import { CreditPurchase } from './creditPurchase.model';
 
@@ -74,30 +75,28 @@ const createCreditPurchaseService = async (
     },
   });
 
-  let checkout: Stripe.Checkout.Session;
+  let checkoutSession: { checkoutUrl: string | null; sessionId: string };
   try {
-    checkout = await stripe.checkout.sessions.create({
-      mode: 'payment',
-      line_items: [{ price: creditPackage.stripePriceId, quantity: 1 }],
-      success_url: `${config.frontend_url}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${config.frontend_url}/payment/cancel`,
-      client_reference_id: purchase._id.toString(),
-      customer_email: user.email,
-      metadata: {
-        userId: user.id,
-        referenceType: TransactionReferenceType.CreditPurchase,
-        referenceId: purchase._id.toString(),
+    checkoutSession = await TransactionServices.createStripeCheckoutSession(
+      user,
+      {
+        priceId: creditPackage.stripePriceId,
+        reference: {
+          type: TransactionReferenceType.CreditPurchase,
+          id: purchase._id.toString(),
+        },
       },
-    });
+    );
   } catch (error) {
     await CreditPurchase.deleteOne({ _id: purchase._id });
     const detail =
       error instanceof Error ? error.message : 'unknown stripe error';
     errorLogger.error(`Could not start the payment: ${detail}`);
+    if (error instanceof ApiError) throw error;
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Could not start the payment');
   }
 
-  if (!checkout.id || !checkout.url) {
+  if (!checkoutSession.sessionId || !checkoutSession.checkoutUrl) {
     await CreditPurchase.deleteOne({ _id: purchase._id });
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Could not start the payment');
   }
@@ -114,7 +113,7 @@ const createCreditPurchaseService = async (
       },
       type: TransactionType.Payment,
       gateway: TransactionGateway.Stripe,
-      gatewayReferenceId: checkout.id,
+      gatewayReferenceId: checkoutSession.sessionId,
       amount: creditPackage.price,
       currency: CREDIT_CURRENCY,
       status: TransactionStatus.Pending,
@@ -138,7 +137,7 @@ const createCreditPurchaseService = async (
     return {
       purchase: savedPurchase,
       transaction,
-      checkoutUrl: checkout.url,
+      checkoutUrl: checkoutSession.checkoutUrl,
     };
   } catch (error) {
     if (session.inTransaction()) await session.abortTransaction();

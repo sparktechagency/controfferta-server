@@ -17,46 +17,65 @@ import { IUser } from '../user/user.interface';
 
 // ------------- create Stripe checkout session ----------------
 const createStripeCheckoutSession = async (
-  user: IUser,
+  user: { id?: string; _id?: any; email?: string } | IUser | JwtPayload,
   payload: {
-    amount: number;
-    currency: string;
+    amount?: number;
+    currency?: string;
+    priceId?: string;
+    productName?: string;
     reference: { type: TransactionReferenceType; id: string };
   },
 ) => {
-  const { amount, currency, reference } = payload;
+  const { amount, currency, priceId, reference } = payload;
 
-  if (!amount || !currency || !reference) {
+  if (!priceId && (!amount || !currency)) {
     throw new ApiError(
       StatusCodes.BAD_REQUEST,
-      'Amount, currency, and reference are required',
+      'Price ID or Amount and Currency are required',
     );
   }
+
+  if (!reference) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      'Reference is required',
+    );
+  }
+
+  // catch user id and email
+  const userId = ((user as any).id || (user as any)._id)?.toString();
+  let email = (user as any).email;
+  if (!email && userId) {
+    const dbUser = await User.findById(userId).select('email');
+    email = dbUser?.email;
+  }
+
+  // format line items
+  const line_items: any[] = priceId
+    ? [{ price: priceId, quantity: 1 }]
+    : [
+      {
+        price_data: {
+          currency: currency!.toLowerCase(),
+          product_data: {
+            name: payload.productName || `Payment for ${reference.type}`,
+          },
+          unit_amount: Math.round(amount! * 100), // amount is in cents
+        },
+        quantity: 1,
+      },
+    ];
 
   const session = await stripe.checkout.sessions.create({
     mode: 'payment',
     payment_method_types: ['card'],
-    payment_intent_data: {
-      capture_method: 'automatic',
-    },
-    line_items: [
-      {
-        price_data: {
-          currency: currency.toLowerCase(),
-          product_data: {
-            name: `Payment for ${reference.type}`,
-          },
-          unit_amount: Math.round(amount * 100), // amount is in cents
-        },
-        quantity: 1,
-      },
-    ],
+    line_items,
     success_url: `${config.frontend_url}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${config.frontend_url}/payment/cancel`,
     client_reference_id: reference.id,
-    customer_email: user.email,
+    customer_email: email,
     metadata: {
-      userId: user._id.toString(),
+      userId: userId || '',
       referenceType: reference.type,
       referenceId: reference.id,
     },
@@ -65,6 +84,7 @@ const createStripeCheckoutSession = async (
   return {
     checkoutUrl: session.url,
     sessionId: session.id,
+    session,
     gateway: TransactionGateway.Stripe,
   };
 };

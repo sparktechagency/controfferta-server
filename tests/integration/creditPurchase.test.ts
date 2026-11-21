@@ -168,7 +168,8 @@ describe('Credit purchase API', () => {
     expect(checkoutCall.line_items).toEqual([
       { price: 'price_test_mock123', quantity: 1 },
     ]);
-    expect(checkoutCall).not.toHaveProperty('payment_method_types');
+    expect(checkoutCall.payment_method_types).toEqual(['card']);
+    expect(checkoutCall.customer_email).toBe('provider@example.com');
 
     const purchaseId = started.body.data.purchase._id;
 
