@@ -18,6 +18,7 @@ import {
   leadAccessStatusTransitions,
 } from './leadAccess.constant';
 import { LeadAccess } from './leadAccess.model';
+import { escapeRegex } from '../../../utils/regex';
 
 const leadPopulate = {
   path: 'lead',
@@ -136,7 +137,20 @@ const listAccesses = async (
   filter: Record<string, unknown>,
   query: Record<string, unknown>,
 ) => {
-  const accessQuery = new QueryBuilder(LeadAccess.find(filter), query)
+  const { searchTerm, ...restQuery } = query;
+
+  if (typeof searchTerm === 'string' && searchTerm.trim()) {
+    const trimmed = searchTerm.trim();
+    const regex = new RegExp(escapeRegex(trimmed), 'i');
+
+    const leadIds = await Lead.find({
+      $or: [{ title: regex }, { address: regex }],
+    }).distinct('_id');
+
+    filter.lead = { $in: leadIds };
+  }
+
+  const accessQuery = new QueryBuilder(LeadAccess.find(filter), restQuery)
     .filter()
     .sort()
     .paginate()

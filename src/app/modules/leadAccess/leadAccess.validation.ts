@@ -3,6 +3,10 @@ import { objectId } from '../../../shared/objectIdValidator';
 import { LeadAccessStatus } from './leadAccess.constant';
 
 const listQuery = {
+  searchTerm: z.string().trim().max(100, 'Search term is too long').optional(),
+  category: z.string().trim().optional(),
+  title: z.string().trim().optional(),
+  address: z.string().trim().optional(),
   status: z.nativeEnum(LeadAccessStatus).optional(),
   page: z.string().optional(),
   limit: z.string().optional(),

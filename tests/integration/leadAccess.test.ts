@@ -63,7 +63,7 @@ describe('Lead access API', () => {
 
     const created = await request(app).post('/api/v1/leads/create').send({
       category: category._id.toString(),
-      title: 'Roof solar installation',
+      title: 'Roof maintenance installation',
       description: 'A 6kW system for a detached house',
       address: 'Via Roma 10, Milano',
       budgetRange: { minimum: 4000, maximum: 8000 },
@@ -229,6 +229,24 @@ describe('Lead access API', () => {
       .set('Authorization', authHeader(providerToken));
     expect(ownList.status).toBe(200);
     expect(ownList.body.data).toHaveLength(1);
+
+    const searchByTitle = await request(app)
+      .get('/api/v1/lead-accesses?searchTerm=Roof')
+      .set('Authorization', authHeader(providerToken));
+    expect(searchByTitle.status).toBe(200);
+    expect(searchByTitle.body.data).toHaveLength(1);
+
+    const searchByAddress = await request(app)
+      .get('/api/v1/lead-accesses?searchTerm=Milano')
+      .set('Authorization', authHeader(providerToken));
+    expect(searchByAddress.status).toBe(200);
+    expect(searchByAddress.body.data).toHaveLength(1);
+
+    const searchNotFound = await request(app)
+      .get('/api/v1/lead-accesses?searchTerm=NonExistent')
+      .set('Authorization', authHeader(providerToken));
+    expect(searchNotFound.status).toBe(200);
+    expect(searchNotFound.body.data).toHaveLength(0);
 
     const providerAll = await request(app)
       .get('/api/v1/lead-accesses/all')
