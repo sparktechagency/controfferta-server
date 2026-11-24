@@ -20,6 +20,7 @@ import { creditPackageRoutes } from '../app/modules/creditPackage/creditPackage.
 import { creditPurchaseRoutes } from '../app/modules/creditPurchase/creditPurchase.route';
 import { creditLedgerRoutes } from '../app/modules/creditLedger/creditLedger.route';
 import { mediaUploadRoutes } from '../app/modules/mediaUpload/mediaUpload.route';
+import { analyticsRoutes } from '../app/modules/analytics/analytics.route';
 const router = express.Router();
 
 const apiRoutes: { path: string; route: any }[] = [
@@ -106,6 +107,10 @@ const apiRoutes: { path: string; route: any }[] = [
   {
     path: '/settings',
     route: settingRoutes,
+  },
+  {
+    path: '/analytics',
+    route: analyticsRoutes,
   },
 ];
 

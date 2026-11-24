@@ -18,6 +18,7 @@ import { registerDisclaimerDocs } from '../app/modules/disclaimer/disclaimer.doc
 import { registerNotificationDocs } from '../app/modules/notification/notification.doc';
 import { registerUserDocs } from '../app/modules/user/user.doc';
 import { registerMediaUploadDocs } from '../app/modules/mediaUpload/mediaUpload.doc';
+import { registerAnalyticsDocs } from '../app/modules/analytics/analytics.doc';
 import config from '../config';
 
 export const registry = new OpenAPIRegistry();
@@ -46,6 +47,7 @@ export function generateOpenApiDocumentV1() {
   registerSettingDocs();
   registerDisclaimerDocs();
   registerSupportDocs();
+  registerAnalyticsDocs();
 
   const generator = new OpenApiGeneratorV3(registry.definitions);
 

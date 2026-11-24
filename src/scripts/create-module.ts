@@ -117,7 +117,7 @@ if (!moduleName) {
 }
 
 function updateRouterFile(folderName: string, camelName: string): void {
-  const routerPath = path.join(__dirname, 'routes', 'index.ts');
+  const routerPath = path.join(__dirname, '..', 'routes', 'index.ts');
 
   const routeImport = `import { ${camelName}Routes } from '../app/modules/${folderName}/${folderName}.route';`;
   const pluralPath = `/${folderName.toLowerCase()}s`;
