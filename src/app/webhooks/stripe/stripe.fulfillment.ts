@@ -13,6 +13,11 @@ import { CreditPaymentStatus } from '../../modules/creditPurchase/creditPurchase
 import { CreditPurchase } from '../../modules/creditPurchase/creditPurchase.model';
 import { TransactionStatus } from '../../modules/transaction/transaction.constants';
 import { Transaction } from '../../modules/transaction/transaction.model';
+import {
+  notifyCreditPurchaseSuccess,
+  notifyCreditPurchaseFailed,
+  notifyCreditRefunded,
+} from '../../../helpers/notificationHelper';
 
 type StripeFee = {
   gatewayFee: number;
@@ -73,6 +78,12 @@ const fulfillCreditPurchase = async (purchaseId: string, fee: StripeFee) => {
     });
 
     await session.commitTransaction();
+
+    await notifyCreditPurchaseSuccess({
+      providerId: purchase.provider.toString(),
+      purchaseId: purchase._id.toString(),
+      creditsAmount: purchase.creditsAmount,
+    });
   } catch (error) {
     if (session.inTransaction()) await session.abortTransaction();
     if (
@@ -104,6 +115,12 @@ const failCreditPurchase = async (
     { _id: purchase.transaction },
     { status, isPaid: false },
   );
+
+  await notifyCreditPurchaseFailed({
+    providerId: purchase.provider.toString(),
+    purchaseId: purchase._id.toString(),
+    creditsAmount: purchase.creditsAmount,
+  });
 };
 
 // ---------------- refund credit purchase ----------------
@@ -145,6 +162,12 @@ const refundCreditPurchase = async (purchaseId: string) => {
     });
 
     await session.commitTransaction();
+
+    await notifyCreditRefunded({
+      providerId: purchase.provider.toString(),
+      purchaseId: purchase._id.toString(),
+      creditsAmount: purchase.creditsAmount,
+    });
   } catch (error) {
     if (session.inTransaction()) await session.abortTransaction();
     if (

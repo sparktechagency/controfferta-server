@@ -13,6 +13,7 @@ import {
   CreditLedgerType,
 } from './creditLedger.constant';
 import { CreditLedger } from './creditLedger.model';
+import { notifyLowCreditBalance } from '../../../helpers/notificationHelper';
 
 const providerFields = 'businessName creditBalance';
 const userFields = 'firstName lastName';
@@ -183,6 +184,17 @@ const adjustCreditLedgerService = async (
       session,
     });
     await session.commitTransaction();
+
+    if (payload.amount < 0) {
+      const updatedProvider = await Provider.findById(payload.provider);
+      if (updatedProvider) {
+        await notifyLowCreditBalance({
+          providerId: payload.provider,
+          currentBalance: updatedProvider.creditBalance,
+        });
+      }
+    }
+
     return entry;
   } catch (error) {
     if (session.inTransaction()) await session.abortTransaction();

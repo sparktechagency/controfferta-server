@@ -19,6 +19,7 @@ import {
 } from './leadAccess.constant';
 import { LeadAccess } from './leadAccess.model';
 import { escapeRegex } from '../../../utils/regex';
+import { notifyLowCreditBalance } from '../../../helpers/notificationHelper';
 
 const leadPopulate = {
   path: 'lead',
@@ -94,6 +95,15 @@ const unlockLeadService = async (user: JwtPayload, leadId: string) => {
 
     await session.commitTransaction();
     await access.populate(leadPopulate);
+
+    const updatedProvider = await Provider.findById(provider._id);
+    if (updatedProvider) {
+      await notifyLowCreditBalance({
+        providerId: provider._id.toString(),
+        currentBalance: updatedProvider.creditBalance,
+      });
+    }
+
     return access;
   } catch (error) {
     if (session.inTransaction()) await session.abortTransaction();

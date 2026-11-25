@@ -3,9 +3,12 @@ import { Worker, Job } from 'bullmq';
 import { Types } from 'mongoose';
 import { redis } from '../../../config/redis';
 import { NOTIFICATION_QUEUE } from './notification.queue';
-import { INotification } from './notification.interface';
+import { NotificationQueueJob } from './notification.constant';
 import { User } from '../user/user.model';
-import { sendNotifications } from '../../../helpers/notificationHelper';
+import {
+  sendNotifications,
+  notifyNewMatchingLead,
+} from '../../../helpers/notificationHelper';
 import { UserStatus } from '../user/user.constant';
 
 const BATCH_SIZE = 500;
@@ -44,13 +47,15 @@ const fetchUserBatch = async (
 export const initNotificationWorker = () => {
   const worker = new Worker(
     NOTIFICATION_QUEUE,
-    async (
-      job: Job<{
-        query: Record<string, unknown>;
-        payload: Partial<INotification>;
-      }>,
-    ) => {
+    async (job: Job<any>) => {
       console.info(`[BullMQ] Worker started processing Job ID: ${job.id}`);
+
+      if (job.name === NotificationQueueJob.NotifyMatchingProviders) {
+        const { leadId, categoryId, title } = job.data;
+        await notifyNewMatchingLead({ leadId, categoryId, title });
+        return { totalSent: 1 };
+      }
+
       const {
         query,
         payload: { type, title, message, referenceId },

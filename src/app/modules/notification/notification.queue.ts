@@ -51,7 +51,38 @@ const broadcastToAllUsers = async (
   return job;
 };
 
+/**
+ * Dispatch a job to notify matching providers of a new lead
+ */
+const notifyMatchingProviders = async (data: {
+  leadId: string;
+  categoryId: string;
+  title: string;
+}) => {
+  const job = await notificationQueue.add(
+    NotificationQueueJob.NotifyMatchingProviders,
+    data,
+    {
+      attempts: 3,
+      backoff: {
+        type: 'exponential',
+        delay: 5000,
+      },
+      removeOnComplete: {
+        count: 100,
+        age: 24 * 3600,
+      },
+      removeOnFail: {
+        count: 500,
+        age: 7 * 24 * 3600,
+      },
+    },
+  );
+  return job;
+};
+
 // Export all functions
 export const NotificationQueue = {
   broadcastToAllUsers,
+  notifyMatchingProviders,
 };

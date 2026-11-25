@@ -8,6 +8,10 @@ import { UserRole } from '../user/user.constant';
 import { LeadStatus, leadStatusTransitions } from './lead.constant';
 import { ILead } from './lead.interface';
 import { Lead } from './lead.model';
+import {
+  notifyNewMatchingLead,
+  notifyLeadStatusChanged,
+} from '../../../helpers/notificationHelper';
 
 const categoryFields = 'name creditCost iconUrl';
 
@@ -45,6 +49,13 @@ const createLeadService = async (
   }
 
   const result = await Lead.create(payload);
+  if (result.status === LeadStatus.Accepted) {
+    await notifyNewMatchingLead({
+      leadId: result._id.toString(),
+      categoryId: result.category.toString(),
+      title: result.title,
+    });
+  }
   return result.populate('category', categoryFields);
 };
 
@@ -66,6 +77,21 @@ const updateLeadStatusService = async (id: string, status: LeadStatus) => {
 
   lead.status = status;
   await lead.save();
+
+  if (status === LeadStatus.Accepted) {
+    await notifyNewMatchingLead({
+      leadId: lead._id.toString(),
+      categoryId: (lead.category._id ?? lead.category).toString(),
+      title: lead.title,
+    });
+  } else {
+    await notifyLeadStatusChanged({
+      leadId: lead._id.toString(),
+      title: lead.title,
+      status,
+    });
+  }
+
   return lead.populate('category', categoryFields);
 };
 
