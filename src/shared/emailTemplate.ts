@@ -24,8 +24,8 @@ const createAccount = (values: ICreateAccount) => {
           </p>
           
           <div style="text-align: center; margin: 32px 0;">
-            <div style="display: inline-block; background-color: #f0f8fc; border: 1px dashed #D99722; border-radius: 10px; padding: 14px 28px;">
-              <span style="font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; font-size: 32px; font-weight: 700; letter-spacing: 6px; color: #D99722;">
+            <div style="display: inline-block; background-color: #f0fdf7; border: 1px dashed #00BC7D; border-radius: 10px; padding: 14px 28px;">
+              <span style="font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; font-size: 32px; font-weight: 700; letter-spacing: 6px; color: #00BC7D;">
                 ${values.otp}
               </span>
             </div>
@@ -67,8 +67,8 @@ const resetPassword = (values: IResetPassword) => {
           </p>
           
           <div style="text-align: center; margin: 32px 0;">
-            <div style="display: inline-block; background-color: #f0f8fc; border: 1px dashed #D99722; border-radius: 10px; padding: 14px 28px;">
-              <span style="font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; font-size: 32px; font-weight: 700; letter-spacing: 6px; color: #D99722;">
+            <div style="display: inline-block; background-color: #f0fdf7; border: 1px dashed #00BC7D; border-radius: 10px; padding: 14px 28px;">
+              <span style="font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; font-size: 32px; font-weight: 700; letter-spacing: 6px; color: #00BC7D;">
                 ${values.otp}
               </span>
             </div>
