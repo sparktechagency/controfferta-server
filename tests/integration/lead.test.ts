@@ -216,4 +216,143 @@ describe('Lead API', () => {
     );
     expect(await Lead.countDocuments()).toBe(5);
   });
+
+  it('allows an admin to bulk import and publish leads immediately', async () => {
+    const categorySolar = await Category.create({
+      name: 'Solar Power',
+      description: 'Solar power installation',
+      creditCost: 15,
+    });
+    const categoryHeating = await Category.create({
+      name: 'Heating',
+      description: 'Heating and boiler services',
+      creditCost: 10,
+    });
+
+    const { token: adminToken } = await createTestUser({
+      email: 'admin_bulk@example.com',
+      role: UserRole.Admin,
+    });
+    const { token: providerToken } = await createTestUser({
+      email: 'provider_bulk@example.com',
+      role: UserRole.Provider,
+    });
+
+    // 401 without token
+    const unauthorized = await request(app)
+      .post('/api/v1/leads/bulk-create')
+      .send({ leads: [] });
+    expect(unauthorized.status).toBe(401);
+
+    // 403 with provider token
+    const forbidden = await request(app)
+      .post('/api/v1/leads/bulk-create')
+      .set('Authorization', authHeader(providerToken))
+      .send({ leads: [] });
+    expect(forbidden.status).toBe(403);
+
+    // 400 empty leads array
+    const emptyLeads = await request(app)
+      .post('/api/v1/leads/bulk-create')
+      .set('Authorization', authHeader(adminToken))
+      .send({ leads: [] });
+    expect(emptyLeads.status).toBe(400);
+
+    const validLeads = [
+      {
+        category: categorySolar._id.toString(), // By ObjectId
+        title: '6kW Solar Installation',
+        description: 'Residential rooftop solar panels with storage',
+        address: 'Corso Francia 10, Torino',
+        budgetRange: { minimum: 7000, maximum: 10000 },
+        timeline: 'Within 2 months',
+        client: {
+          name: 'Marco Rossi',
+          email: 'marco@example.com',
+          phone: { countryCode: '+39', number: '3339876543' },
+          address: 'Corso Francia 10, Torino',
+        },
+      },
+      {
+        category: 'heating', // By Name (case-insensitive)
+        title: 'Boiler replacement',
+        description: 'Condensing boiler replacement in apartment',
+        address: 'Via Garibaldi 5, Milano',
+        budgetRange: { minimum: 1500, maximum: 3000 },
+        timeline: 'ASAP',
+        client: {
+          name: 'Luca Bianchi',
+          email: 'luca@example.com',
+          phone: { number: '3341122334' }, // Defaults countryCode to +39
+        },
+      },
+    ];
+
+    // Successful bulk import
+    const importRes = await request(app)
+      .post('/api/v1/leads/bulk-create')
+      .set('Authorization', authHeader(adminToken))
+      .send({ leads: validLeads });
+
+    expect(importRes.status).toBe(201);
+    expect(importRes.body.success).toBe(true);
+    expect(importRes.body.data.total).toBe(2);
+    expect(importRes.body.data.importedCount).toBe(2);
+    expect(importRes.body.data.failedCount).toBe(0);
+    expect(importRes.body.data.importedLeadIds).toHaveLength(2);
+
+    // Verify leads are published immediately with accepted status and UIDs
+    const savedLeads = await Lead.find({
+      _id: { $in: importRes.body.data.importedLeadIds },
+    });
+    expect(savedLeads).toHaveLength(2);
+    expect(savedLeads[0].status).toBe(LeadStatus.Accepted);
+    expect(savedLeads[1].status).toBe(LeadStatus.Accepted);
+    expect(savedLeads[0].uid).toMatch(/^LED-\d{6}$/);
+    expect(savedLeads[1].uid).toMatch(/^LED-\d{6}$/);
+
+    // Verify leads appear immediately in provider feed
+    const feedRes = await request(app).get('/api/v1/leads');
+    expect(feedRes.status).toBe(200);
+    expect(feedRes.body.data.length).toBeGreaterThanOrEqual(2);
+
+    // Verify category lead count is updated
+    const solarCategoryRes = await request(app).get(
+      `/api/v1/categories/${categorySolar._id}`,
+    );
+    expect(solarCategoryRes.status).toBe(200);
+    expect(solarCategoryRes.body.data.totalLeads).toBe(1);
+
+    // Verify atomic failure when category is unknown and skipInvalid is false
+    const badCategoryLead = {
+      ...validLeads[0],
+      category: 'non_existent_category_name',
+    };
+    const atomicFail = await request(app)
+      .post('/api/v1/leads/bulk-create')
+      .set('Authorization', authHeader(adminToken))
+      .send({ leads: [badCategoryLead] });
+    expect(atomicFail.status).toBe(400);
+
+    // Verify skipInvalid: true continues and reports errors
+    const tolerantRes = await request(app)
+      .post('/api/v1/leads/bulk-create')
+      .set('Authorization', authHeader(adminToken))
+      .send({
+        options: { skipInvalid: true },
+        leads: [
+          badCategoryLead,
+          {
+            ...validLeads[0],
+            title: 'Another Solar Project',
+          },
+        ],
+      });
+    expect(tolerantRes.status).toBe(201);
+    expect(tolerantRes.body.data.total).toBe(2);
+    expect(tolerantRes.body.data.importedCount).toBe(1);
+    expect(tolerantRes.body.data.failedCount).toBe(1);
+    expect(tolerantRes.body.data.errors).toHaveLength(1);
+    expect(tolerantRes.body.data.errors[0].index).toBe(0);
+  });
 });

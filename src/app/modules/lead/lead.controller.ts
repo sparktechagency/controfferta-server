@@ -92,6 +92,20 @@ const getAllLeadsController = catchAsync(
   },
 );
 
+// bulk create leads (import)
+const bulkCreateLeadsController = catchAsync(
+  async (req: Request, res: Response) => {
+    const result = await LeadServices.bulkCreateLeadsService(req.body);
+
+    sendResponse(res, {
+      statusCode: StatusCodes.CREATED,
+      success: true,
+      message: 'Bulk leads published successfully',
+      data: result,
+    });
+  },
+);
+
 export const LeadController = {
   createLeadController,
   updateLeadStatusController,
@@ -99,4 +113,5 @@ export const LeadController = {
   getLeadByIdController,
   getLeadFeedController,
   getAllLeadsController,
+  bulkCreateLeadsController,
 };

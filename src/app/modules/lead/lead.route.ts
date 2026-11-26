@@ -23,6 +23,14 @@ router.post(
   LeadController.createLeadController,
 );
 
+// bulk create leads (import)
+router.post(
+  '/bulk-create',
+  auth(UserRole.Admin, UserRole.SuperAdmin),
+  validateRequest(LeadValidations.bulkCreateLeadValidation),
+  LeadController.bulkCreateLeadsController,
+);
+
 // update lead status
 router.patch(
   '/:id/status',

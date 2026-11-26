@@ -1,13 +1,17 @@
 import { StatusCodes } from 'http-status-codes';
 import { JwtPayload } from 'jsonwebtoken';
-import { FilterQuery } from 'mongoose';
+import { FilterQuery, Types } from 'mongoose';
 import QueryBuilder from '../../builder/QueryBuilder';
 import ApiError from '../../../errors/ApiError';
 import { clearCategoryCache } from '../category/category.helper';
 import { Category } from '../category/category.model';
 import { UserRole } from '../user/user.constant';
 import { LeadStatus, leadStatusTransitions } from './lead.constant';
-import { ILead } from './lead.interface';
+import {
+  IBulkCreateLeadsPayload,
+  IBulkCreateLeadsResponse,
+  ILead,
+} from './lead.interface';
 import { Lead } from './lead.model';
 import {
   notifyNewMatchingLead,
@@ -188,6 +192,116 @@ const getAllLeadsService = async (query: Record<string, unknown>) => {
   return { data, pagination };
 };
 
+// ---------------- bulk create leads (import) ----------------
+const bulkCreateLeadsService = async (
+  payload: IBulkCreateLeadsPayload,
+): Promise<IBulkCreateLeadsResponse> => {
+  const skipInvalid = payload.options?.skipInvalid ?? false;
+  const categories = await Category.find({ isDeleted: false }).lean();
+
+  const idMap = new Map<string, Types.ObjectId>();
+  const nameMap = new Map<string, Types.ObjectId>();
+
+  for (const cat of categories) {
+    idMap.set(cat._id.toString(), cat._id as Types.ObjectId);
+    nameMap.set(cat.name.trim().toLowerCase(), cat._id as Types.ObjectId);
+  }
+
+  const validLeadPayloads: Array<{
+    originalIndex: number;
+    doc: Partial<ILead>;
+  }> = [];
+  const errors: Array<{ index: number; title?: string; reason: string }> = [];
+
+  for (let i = 0; i < payload.leads.length; i++) {
+    const item = payload.leads[i];
+    const categoryInput = item.category?.trim();
+
+    const resolvedCategoryId =
+      idMap.get(categoryInput) ??
+      nameMap.get(categoryInput?.toLowerCase());
+
+    if (!resolvedCategoryId) {
+      const reason = `Category '${item.category}' not found`;
+      if (!skipInvalid) {
+        throw new ApiError(
+          StatusCodes.BAD_REQUEST,
+          `Import failed at row ${i + 1}: ${reason}`,
+        );
+      }
+      errors.push({ index: i, title: item.title, reason });
+      continue;
+    }
+
+    validLeadPayloads.push({
+      originalIndex: i,
+      doc: {
+        title: item.title,
+        description: item.description,
+        category: resolvedCategoryId,
+        address: item.address,
+        location: {
+          type: 'Point',
+          coordinates: item.location?.coordinates ?? [0, 0],
+        },
+        budgetRange: item.budgetRange,
+        timeline: item.timeline,
+        client: {
+          name: item.client.name,
+          email: item.client.email.toLowerCase(),
+          phone: {
+            countryCode: item.client.phone.countryCode || '+39',
+            number: item.client.phone.number,
+          },
+          address: item.client.address || item.address,
+        },
+        status: LeadStatus.Accepted,
+      },
+    });
+  }
+
+  const createdLeads: ILead[] = [];
+
+  for (const { originalIndex, doc } of validLeadPayloads) {
+    try {
+      const created = await Lead.create(doc);
+      createdLeads.push(created);
+    } catch (err: any) {
+      if (!skipInvalid) {
+        throw new ApiError(
+          StatusCodes.BAD_REQUEST,
+          `Failed to save lead at index ${originalIndex}: ${err.message}`,
+        );
+      }
+      errors.push({
+        index: originalIndex,
+        title: doc.title,
+        reason: err.message || 'Database validation error',
+      });
+    }
+  }
+
+  if (createdLeads.length > 0) {
+    await clearCategoryCache();
+
+    for (const lead of createdLeads) {
+      await notifyNewMatchingLead({
+        leadId: lead._id.toString(),
+        categoryId: (lead.category._id ?? lead.category).toString(),
+        title: lead.title,
+      });
+    }
+  }
+
+  return {
+    total: payload.leads.length,
+    importedCount: createdLeads.length,
+    failedCount: errors.length,
+    importedLeadIds: createdLeads.map(l => l._id.toString()),
+    errors,
+  };
+};
+
 export const LeadServices = {
   createLeadService,
   updateLeadStatusService,
@@ -195,4 +309,5 @@ export const LeadServices = {
   getLeadByIdService,
   getLeadFeedService,
   getAllLeadsService,
+  bulkCreateLeadsService,
 };

@@ -14,6 +14,14 @@ export function registerLeadDocs() {
   });
 
   registerLead({
+    method: 'post',
+    path: '/leads/bulk-create',
+    summary: 'Bulk import and publish leads',
+    body: LeadValidations.bulkCreateLeadValidation.shape.body,
+    isAuth: true,
+  });
+
+  registerLead({
     method: 'patch',
     path: '/leads/:id/status',
     summary: 'Review a lead',

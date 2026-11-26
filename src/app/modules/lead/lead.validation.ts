@@ -166,10 +166,85 @@ const getAllLeadsValidation = z.object({
     .strict(),
 });
 
+const bulkLeadItemSchema = z.object({
+  category: z
+    .string({ error: 'Category is required' })
+    .trim()
+    .min(1, 'Category is required'),
+  title: z
+    .string({ error: 'Title is required' })
+    .trim()
+    .min(1, 'Title is required'),
+  description: z
+    .string({ error: 'Description is required' })
+    .trim()
+    .min(1, 'Description is required'),
+  address: z
+    .string({ error: 'Address is required' })
+    .trim()
+    .min(1, 'Address is required'),
+  location: z
+    .object({
+      type: z.literal('Point').optional(),
+      coordinates: z.tuple([
+        z.number().min(-180).max(180),
+        z.number().min(-90).max(90),
+      ]),
+    })
+    .optional(),
+  budgetRange: z
+    .object({
+      minimum: z.number({ error: 'Minimum budget is required' }),
+      maximum: z.number({ error: 'Maximum budget is required' }),
+    })
+    .refine(range => range.minimum <= range.maximum, {
+      message: 'Minimum budget cannot be greater than the maximum',
+      path: ['minimum'],
+    }),
+  timeline: z
+    .string({ error: 'Timeline is required' })
+    .trim()
+    .min(1, 'Timeline is required'),
+  client: z.object({
+    name: z
+      .string({ error: 'Client name is required' })
+      .trim()
+      .min(1, 'Client name is required'),
+    email: z
+      .string({ error: 'Client email is required' })
+      .email('Invalid email address'),
+    phone: z.object({
+      countryCode: z.string().trim().min(1).max(5).optional(),
+      number: z
+        .string({ error: 'Phone number is required' })
+        .trim()
+        .min(1, 'Phone number is required'),
+    }),
+    address: z.string().trim().optional(),
+  }),
+});
+
+const bulkCreateLeadValidation = z.object({
+  body: z
+    .object({
+      options: z
+        .object({
+          skipInvalid: z.boolean().optional(),
+        })
+        .optional(),
+      leads: z
+        .array(bulkLeadItemSchema)
+        .min(1, 'At least one lead is required')
+        .max(500, 'Cannot import more than 500 leads at once'),
+    })
+    .strict(),
+});
+
 export const LeadValidations = {
   createLeadValidation,
   updateLeadStatusValidation,
   leadIdValidation,
   leadFeedValidation,
   getAllLeadsValidation,
+  bulkCreateLeadValidation,
 };
