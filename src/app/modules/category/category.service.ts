@@ -1,27 +1,16 @@
 import { StatusCodes } from 'http-status-codes';
-import { FilterQuery } from 'mongoose';
 import QueryBuilder from '../../builder/QueryBuilder';
 import ApiError from '../../../errors/ApiError';
 import { Category } from './category.model';
 import { ICategory } from './category.interface';
-
-// escape regex characters so a name is matched literally
-const escapeRegex = (value: string) =>
-  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-// match an active category by name, ignoring case
-const activeNameFilter = (
-  name: string,
-  excludeId?: string,
-): FilterQuery<ICategory> => {
-  const filter: FilterQuery<ICategory> = {
-    isDeleted: false,
-    name: { $regex: `^${escapeRegex(name.trim())}$`, $options: 'i' },
-  };
-
-  if (excludeId) filter._id = { $ne: excludeId };
-  return filter;
-};
+import {
+  activeNameFilter,
+  clearCategoryCache,
+  getCachedCategories,
+  ICategoryListResponse,
+  isCacheable,
+  setCachedCategories,
+} from './category.helper';
 
 // ---------------- create category ----------------
 const createCategoryService = async (
@@ -36,6 +25,7 @@ const createCategoryService = async (
   }
 
   const result = await Category.create(payload);
+  await clearCategoryCache();
   return result;
 };
 
@@ -64,6 +54,7 @@ const updateCategoryService = async (
     throw new ApiError(StatusCodes.NOT_FOUND, 'Category not found');
   }
 
+  await clearCategoryCache();
   return result;
 };
 
@@ -80,6 +71,7 @@ const deleteCategoryService = async (id: string): Promise<ICategory> => {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Category not found');
   }
 
+  await clearCategoryCache();
   return result;
 };
 
@@ -95,7 +87,16 @@ const getCategoryByIdService = async (id: string): Promise<ICategory> => {
 };
 
 // ---------------- get all categories ----------------
-const getAllCategoriesService = async (query: Record<string, unknown>) => {
+const getAllCategoriesService = async (
+  query: Record<string, unknown>,
+): Promise<ICategoryListResponse> => {
+  const cacheEligible = isCacheable(query);
+
+  if (cacheEligible) {
+    const cached = await getCachedCategories();
+    if (cached) return cached;
+  }
+
   const categoryQuery = new QueryBuilder(
     Category.find({ isDeleted: false }),
     query,
@@ -111,7 +112,16 @@ const getAllCategoriesService = async (query: Record<string, unknown>) => {
     categoryQuery.getPaginationInfo(),
   ]);
 
-  return { data, pagination };
+  const response: ICategoryListResponse = {
+    data: data as unknown as ICategory[],
+    pagination,
+  };
+
+  if (cacheEligible) {
+    await setCachedCategories(response);
+  }
+
+  return response;
 };
 
 export const CategoryServices = {

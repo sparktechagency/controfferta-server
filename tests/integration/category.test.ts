@@ -104,4 +104,65 @@ describe('Category API', () => {
       .send(categoryBody);
     expect(reused.status).toBe(201);
   });
+
+  it('caches the first page when no query params are passed and invalidates on mutations', async () => {
+    const { token: adminToken } = await createTestUser({
+      email: 'admin2@example.com',
+      role: UserRole.Admin,
+    });
+
+    const createRes = await request(app)
+      .post('/api/v1/categories/create')
+      .set('Authorization', authHeader(adminToken))
+      .send({
+        name: 'Plumbing',
+        description: 'Plumbing services',
+        creditCost: 10,
+      });
+    expect(createRes.status).toBe(201);
+    const plumbingId = createRes.body.data._id;
+
+    // First request: populates Redis cache
+    const firstGet = await request(app).get('/api/v1/categories');
+    expect(firstGet.status).toBe(200);
+    expect(firstGet.body.data).toHaveLength(1);
+    expect(firstGet.body.data[0].name).toBe('Plumbing');
+
+    // Directly insert into MongoDB bypassing category service to verify cache is served
+    await Category.create({
+      name: 'Electrical',
+      description: 'Electrical wiring',
+      creditCost: 15,
+    });
+
+    // Default GET should return cached list (still 1 item)
+    const cachedGet = await request(app).get('/api/v1/categories');
+    expect(cachedGet.status).toBe(200);
+    expect(cachedGet.body.data).toHaveLength(1);
+
+    // GET with page 1 explicitly should also hit the cache
+    const page1Get = await request(app).get('/api/v1/categories?page=1');
+    expect(page1Get.status).toBe(200);
+    expect(page1Get.body.data).toHaveLength(1);
+
+    // GET with searchTerm bypasses cache and sees database state
+    const queryGet = await request(app).get(
+      '/api/v1/categories?searchTerm=Electrical',
+    );
+    expect(queryGet.status).toBe(200);
+    expect(queryGet.body.data).toHaveLength(1);
+    expect(queryGet.body.data[0].name).toBe('Electrical');
+
+    // Updating a category invalidates cache
+    const updateRes = await request(app)
+      .patch(`/api/v1/categories/${plumbingId}`)
+      .set('Authorization', authHeader(adminToken))
+      .send({ creditCost: 18 });
+    expect(updateRes.status).toBe(200);
+
+    // Fresh GET now reads from DB (returns both Plumbing and Electrical)
+    const refreshedGet = await request(app).get('/api/v1/categories');
+    expect(refreshedGet.status).toBe(200);
+    expect(refreshedGet.body.data).toHaveLength(2);
+  });
 });
