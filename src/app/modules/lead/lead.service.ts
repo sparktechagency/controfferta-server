@@ -3,6 +3,7 @@ import { JwtPayload } from 'jsonwebtoken';
 import { FilterQuery } from 'mongoose';
 import QueryBuilder from '../../builder/QueryBuilder';
 import ApiError from '../../../errors/ApiError';
+import { clearCategoryCache } from '../category/category.helper';
 import { Category } from '../category/category.model';
 import { UserRole } from '../user/user.constant';
 import { LeadStatus, leadStatusTransitions } from './lead.constant';
@@ -55,6 +56,7 @@ const createLeadService = async (
       categoryId: result.category.toString(),
       title: result.title,
     });
+    await clearCategoryCache();
   }
   return result.populate('category', categoryFields);
 };
@@ -75,8 +77,13 @@ const updateLeadStatusService = async (id: string, status: LeadStatus) => {
     );
   }
 
+  const oldStatus = lead.status;
   lead.status = status;
   await lead.save();
+
+  if (oldStatus === LeadStatus.Accepted || status === LeadStatus.Accepted) {
+    await clearCategoryCache();
+  }
 
   if (status === LeadStatus.Accepted) {
     await notifyNewMatchingLead({
@@ -106,6 +113,10 @@ const deleteLeadService = async (id: string) => {
 
   if (!result) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Lead not found');
+  }
+
+  if (result.status === LeadStatus.Accepted) {
+    await clearCategoryCache();
   }
 
   return result;

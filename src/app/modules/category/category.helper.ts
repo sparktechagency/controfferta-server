@@ -1,12 +1,14 @@
-import { FilterQuery } from 'mongoose';
+import { FilterQuery, Types } from 'mongoose';
 import { redis } from '../../../config/redis';
-import { ICategory } from './category.interface';
+import { LeadStatus } from '../lead/lead.constant';
+import { Lead } from '../lead/lead.model';
+import { ICategory, ICategoryWithLeadCount } from './category.interface';
 
 export const CATEGORY_CACHE_KEY = 'categories:default';
 export const CATEGORY_CACHE_TTL = 3600; // 1 hour
 
 export interface ICategoryListResponse {
-  data: ICategory[];
+  data: ICategoryWithLeadCount[];
   pagination: {
     total: number;
     limit: number;
@@ -74,4 +76,40 @@ export const activeNameFilter = (
 
   if (excludeId) filter._id = { $ne: excludeId };
   return filter;
+};
+
+// count accepted leads for a single category
+export const getCategoryLeadCount = async (
+  categoryId: Types.ObjectId,
+): Promise<number> => {
+  return Lead.countDocuments({
+    category: categoryId,
+    isDeleted: false,
+    status: LeadStatus.Accepted,
+  });
+};
+
+// batch count accepted leads for multiple categories
+export const getCategoryLeadCounts = async (
+  categoryIds: Types.ObjectId[],
+): Promise<Map<string, number>> => {
+  if (!categoryIds.length) return new Map();
+
+  const counts = await Lead.aggregate<{ _id: Types.ObjectId; count: number }>([
+    {
+      $match: {
+        category: { $in: categoryIds },
+        isDeleted: false,
+        status: LeadStatus.Accepted,
+      },
+    },
+    {
+      $group: {
+        _id: '$category',
+        count: { $sum: 1 },
+      },
+    },
+  ]);
+
+  return new Map(counts.map(item => [item._id.toString(), item.count]));
 };

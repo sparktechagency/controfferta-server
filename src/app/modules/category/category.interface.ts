@@ -11,4 +11,8 @@ export type ICategory = {
   updatedAt: Date;
 };
 
+export type ICategoryWithLeadCount = ICategory & {
+  totalLeads: number;
+};
+
 export type CategoryModel = Model<ICategory>;

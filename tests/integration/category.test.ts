@@ -2,6 +2,8 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import app from '../../src/app';
 import { Category } from '../../src/app/modules/category/category.model';
+import { LeadStatus } from '../../src/app/modules/lead/lead.constant';
+import { Lead } from '../../src/app/modules/lead/lead.model';
 import { UserRole } from '../../src/app/modules/user/user.constant';
 import { authHeader } from '../helpers/auth.helper';
 import { createTestUser } from '../helpers/user.helper';
@@ -66,10 +68,12 @@ describe('Category API', () => {
     );
     expect(one.status).toBe(200);
     expect(one.body.data.name).toBe('Solar');
+    expect(one.body.data.totalLeads).toBe(0);
 
     const listed = await request(app).get('/api/v1/categories?searchTerm=sol');
     expect(listed.status).toBe(200);
     expect(listed.body.data).toHaveLength(1);
+    expect(listed.body.data[0].totalLeads).toBe(0);
     expect(listed.body.pagination.total).toBe(1);
 
     const updated = await request(app)
@@ -153,6 +157,24 @@ describe('Category API', () => {
     expect(queryGet.body.data).toHaveLength(1);
     expect(queryGet.body.data[0].name).toBe('Electrical');
 
+    // Add an accepted lead for Plumbing
+    await Lead.create({
+      category: plumbingId,
+      title: 'Fix pipe leak',
+      description: 'Kitchen sink pipe is leaking',
+      address: 'Via Roma 10, Milano',
+      location: { type: 'Point', coordinates: [9.19, 45.464] },
+      budgetRange: { minimum: 50, maximum: 200 },
+      timeline: 'ASAP',
+      client: {
+        name: 'Mario Rossi',
+        email: 'mario@example.com',
+        phone: { countryCode: '+39', number: '3331234567' },
+        address: 'Via Roma 10, Milano',
+      },
+      status: LeadStatus.Accepted,
+    });
+
     // Updating a category invalidates cache
     const updateRes = await request(app)
       .patch(`/api/v1/categories/${plumbingId}`)
@@ -164,5 +186,22 @@ describe('Category API', () => {
     const refreshedGet = await request(app).get('/api/v1/categories');
     expect(refreshedGet.status).toBe(200);
     expect(refreshedGet.body.data).toHaveLength(2);
+
+    const plumbingCategory = refreshedGet.body.data.find(
+      (c: { _id: string }) => c._id === plumbingId,
+    );
+    expect(plumbingCategory.totalLeads).toBe(1);
+
+    const electricalCategory = refreshedGet.body.data.find(
+      (c: { name: string }) => c.name === 'Electrical',
+    );
+    expect(electricalCategory.totalLeads).toBe(0);
+
+    // getCategoryById also returns totalLeads
+    const plumbingDetail = await request(app).get(
+      `/api/v1/categories/${plumbingId}`,
+    );
+    expect(plumbingDetail.status).toBe(200);
+    expect(plumbingDetail.body.data.totalLeads).toBe(1);
   });
 });

@@ -2,11 +2,13 @@ import { StatusCodes } from 'http-status-codes';
 import QueryBuilder from '../../builder/QueryBuilder';
 import ApiError from '../../../errors/ApiError';
 import { Category } from './category.model';
-import { ICategory } from './category.interface';
+import { ICategory, ICategoryWithLeadCount } from './category.interface';
 import {
   activeNameFilter,
   clearCategoryCache,
   getCachedCategories,
+  getCategoryLeadCount,
+  getCategoryLeadCounts,
   ICategoryListResponse,
   isCacheable,
   setCachedCategories,
@@ -76,14 +78,21 @@ const deleteCategoryService = async (id: string): Promise<ICategory> => {
 };
 
 // ---------------- get category by id ----------------
-const getCategoryByIdService = async (id: string): Promise<ICategory> => {
-  const result = await Category.findOne({ _id: id, isDeleted: false });
+const getCategoryByIdService = async (
+  id: string,
+): Promise<ICategoryWithLeadCount> => {
+  const result = await Category.findOne({ _id: id, isDeleted: false }).lean();
 
   if (!result) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Category not found');
   }
 
-  return result;
+  const totalLeads = await getCategoryLeadCount(result._id);
+
+  return {
+    ...(result as unknown as ICategory),
+    totalLeads,
+  };
 };
 
 // ---------------- get all categories ----------------
@@ -107,13 +116,25 @@ const getAllCategoriesService = async (
     .paginate()
     .fields();
 
-  const [data, pagination] = await Promise.all([
+  const [categories, pagination] = await Promise.all([
     categoryQuery.modelQuery.lean(),
     categoryQuery.getPaginationInfo(),
   ]);
 
+  const categoryIds = (categories as unknown as ICategory[]).map(
+    cat => cat._id,
+  );
+  const countMap = await getCategoryLeadCounts(categoryIds);
+
+  const data: ICategoryWithLeadCount[] = (
+    categories as unknown as ICategory[]
+  ).map(cat => ({
+    ...cat,
+    totalLeads: countMap.get(cat._id.toString()) ?? 0,
+  }));
+
   const response: ICategoryListResponse = {
-    data: data as unknown as ICategory[],
+    data,
     pagination,
   };
 
