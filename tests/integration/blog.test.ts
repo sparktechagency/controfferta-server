@@ -64,9 +64,9 @@ describe('Blog API', () => {
     expect(hiddenList.status).toBe(200);
     expect(hiddenList.body.data).toEqual([]);
 
-    const hiddenOne = await request(app).get(`/api/v1/blogs/${blogId}`);
-    expect(hiddenOne.status).toBe(404);
-    expect(hiddenOne.body.message).toBe('Blog not found');
+    const pendingOne = await request(app).get(`/api/v1/blogs/${blogId}`);
+    expect(pendingOne.status).toBe(200);
+    expect(pendingOne.body.data.status).toBe(BlogStatus.Pending);
 
     const clientAll = await request(app)
       .get('/api/v1/blogs/all')

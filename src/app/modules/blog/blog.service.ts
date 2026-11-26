@@ -115,7 +115,6 @@ const getBlogByIdService = async (id: string) => {
   const blog = await Blog.findOne({
     _id: id,
     isDeleted: false,
-    status: BlogStatus.Published,
   })
     .populate('author', authorFields)
     .populate(withRelations);
