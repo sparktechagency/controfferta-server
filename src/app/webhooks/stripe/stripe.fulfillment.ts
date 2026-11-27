@@ -11,6 +11,7 @@ import { CREDIT_CURRENCY } from '../../modules/creditPackage/creditPackage.const
 import { CreditPackage } from '../../modules/creditPackage/creditPackage.model';
 import { CreditPaymentStatus } from '../../modules/creditPurchase/creditPurchase.constant';
 import { CreditPurchase } from '../../modules/creditPurchase/creditPurchase.model';
+import { clearAnalyticsCache } from '../../modules/analytics/analytics.constant';
 import { TransactionStatus } from '../../modules/transaction/transaction.constants';
 import { Transaction } from '../../modules/transaction/transaction.model';
 import {
@@ -78,6 +79,8 @@ const fulfillCreditPurchase = async (purchaseId: string, fee: StripeFee) => {
     });
 
     await session.commitTransaction();
+
+    await clearAnalyticsCache();
 
     await notifyCreditPurchaseSuccess({
       providerId: purchase.provider.toString(),

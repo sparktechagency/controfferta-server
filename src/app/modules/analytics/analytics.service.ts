@@ -145,100 +145,135 @@ const getAdminRevenueByCategoryService = async (): Promise<
     console.error('Redis get error:', error);
   }
 
-  const [creditPurchasesAgg, leadAccessAgg, categories] = await Promise.all([
-    CreditPurchase.aggregate<{ totalRevenue: number }>([
-      {
-        $match: {
-          isDeleted: false,
-          paymentStatus: CreditPaymentStatus.Paid,
+  const [paidPurchases, leadAccessAgg, categories, providers] =
+    await Promise.all([
+      CreditPurchase.find({
+        isDeleted: false,
+        paymentStatus: CreditPaymentStatus.Paid,
+      })
+        .select('provider pricing')
+        .lean(),
+      LeadAccess.aggregate<{
+        _id: Types.ObjectId | null;
+        unlockedLeadsCount: number;
+        creditsSpent: number;
+      }>([
+        {
+          $match: {
+            isDeleted: false,
+            status: LeadAccessStatus.Unlocked,
+          },
         },
-      },
-      {
-        $group: {
-          _id: null,
-          totalRevenue: { $sum: '$pricing.total' },
+        {
+          $lookup: {
+            from: 'leads',
+            localField: 'lead',
+            foreignField: '_id',
+            as: 'leadDoc',
+          },
         },
-      },
-    ]),
-    LeadAccess.aggregate<{
-      _id: Types.ObjectId | null;
-      unlockedLeadsCount: number;
-      creditsSpent: number;
-    }>([
-      {
-        $match: {
-          isDeleted: false,
-          status: LeadAccessStatus.Unlocked,
+        { $unwind: '$leadDoc' },
+        {
+          $match: {
+            'leadDoc.isDeleted': false,
+          },
         },
-      },
-      {
-        $lookup: {
-          from: 'leads',
-          localField: 'lead',
-          foreignField: '_id',
-          as: 'leadDoc',
+        {
+          $group: {
+            _id: '$leadDoc.category',
+            unlockedLeadsCount: { $sum: 1 },
+            creditsSpent: { $sum: '$creditCost' },
+          },
         },
-      },
-      { $unwind: '$leadDoc' },
-      {
-        $match: {
-          'leadDoc.isDeleted': false,
-        },
-      },
-      {
-        $group: {
-          _id: '$leadDoc.category',
-          unlockedLeadsCount: { $sum: 1 },
-          creditsSpent: { $sum: '$creditCost' },
-        },
-      },
-    ]),
-    Category.find({ isDeleted: false }).lean(),
-  ]);
+      ]),
+      Category.find({ isDeleted: false }).lean(),
+      Provider.find({}).select('_id interestedCategories').lean(),
+    ]);
 
-  const totalPaidRevenue = creditPurchasesAgg[0]?.totalRevenue ?? 0;
+  const totalPaidRevenue = paidPurchases.reduce(
+    (sum, p) => sum + (p.pricing?.total ?? 0),
+    0,
+  );
 
-  let totalCreditsSpent = 0;
-  const statsMap = new Map<
-    string,
-    { unlockedLeadsCount: number; creditsSpent: number }
-  >();
-  const orphanedStats = { unlockedLeadsCount: 0, creditsSpent: 0 };
+  const providerCategoriesMap = new Map<string, string[]>();
+  for (const prov of providers) {
+    const catIds = (prov.interestedCategories ?? [])
+      .map(c => c.toString())
+      .filter(Boolean);
+    providerCategoriesMap.set(prov._id.toString(), catIds);
+  }
 
   const activeCategoryIds = new Set(categories.map(c => c._id.toString()));
+  const categoryStatsMap = new Map<
+    string,
+    { unlockedLeadsCount: number; creditsSpent: number; revenue: number }
+  >();
 
+  for (const cat of categories) {
+    categoryStatsMap.set(cat._id.toString(), {
+      unlockedLeadsCount: 0,
+      creditsSpent: 0,
+      revenue: 0,
+    });
+  }
+
+  let totalCreditsSpent = 0;
   for (const stat of leadAccessAgg) {
     const catId = stat._id ? stat._id.toString() : '';
     totalCreditsSpent += stat.creditsSpent;
     if (catId && activeCategoryIds.has(catId)) {
-      statsMap.set(catId, {
-        unlockedLeadsCount: stat.unlockedLeadsCount,
-        creditsSpent: stat.creditsSpent,
-      });
-    } else {
-      orphanedStats.unlockedLeadsCount += stat.unlockedLeadsCount;
-      orphanedStats.creditsSpent += stat.creditsSpent;
+      const entry = categoryStatsMap.get(catId)!;
+      entry.unlockedLeadsCount = stat.unlockedLeadsCount;
+      entry.creditsSpent = stat.creditsSpent;
+    }
+  }
+
+  if (totalCreditsSpent > 0 && totalPaidRevenue > 0) {
+    for (const stats of categoryStatsMap.values()) {
+      if (stats.creditsSpent > 0) {
+        stats.revenue = Number(
+          (
+            (stats.creditsSpent / totalCreditsSpent) *
+            totalPaidRevenue
+          ).toFixed(2),
+        );
+      }
+    }
+  } else if (totalPaidRevenue > 0) {
+    for (const purchase of paidPurchases) {
+      const provId = purchase.provider?.toString() ?? '';
+      const provCats = (providerCategoriesMap.get(provId) ?? []).filter(id =>
+        activeCategoryIds.has(id),
+      );
+      const purchaseAmount = purchase.pricing?.total ?? 0;
+
+      if (provCats.length > 0) {
+        const splitAmount = purchaseAmount / provCats.length;
+        for (const catId of provCats) {
+          const entry = categoryStatsMap.get(catId);
+          if (entry) {
+            entry.revenue += splitAmount;
+          }
+        }
+      } else if (categories.length > 0) {
+        const splitAmount = purchaseAmount / categories.length;
+        for (const cat of categories) {
+          const entry = categoryStatsMap.get(cat._id.toString());
+          if (entry) {
+            entry.revenue += splitAmount;
+          }
+        }
+      }
     }
   }
 
   const result: ICategoryRevenue[] = categories.map(cat => {
     const catId = cat._id.toString();
-    const stats = statsMap.get(catId) ?? {
-      unlockedLeadsCount: 0,
-      creditsSpent: 0,
-    };
+    const stats = categoryStatsMap.get(catId)!;
+    const revenue = Number(stats.revenue.toFixed(2));
     const percentage =
-      totalCreditsSpent > 0
-        ? Number(((stats.creditsSpent / totalCreditsSpent) * 100).toFixed(1))
-        : 0;
-    const revenue =
-      totalCreditsSpent > 0
-        ? Number(
-          (
-            (stats.creditsSpent / totalCreditsSpent) *
-            totalPaidRevenue
-          ).toFixed(2),
-        )
+      totalPaidRevenue > 0
+        ? Number(((revenue / totalPaidRevenue) * 100).toFixed(1))
         : 0;
 
     return {
@@ -251,37 +286,6 @@ const getAdminRevenueByCategoryService = async (): Promise<
       creditsSpent: stats.creditsSpent,
     };
   });
-
-  if (orphanedStats.unlockedLeadsCount > 0) {
-    const percentage =
-      totalCreditsSpent > 0
-        ? Number(
-          (
-            (orphanedStats.creditsSpent / totalCreditsSpent) *
-            100
-          ).toFixed(1),
-        )
-        : 0;
-    const revenue =
-      totalCreditsSpent > 0
-        ? Number(
-          (
-            (orphanedStats.creditsSpent / totalCreditsSpent) *
-            totalPaidRevenue
-          ).toFixed(2),
-        )
-        : 0;
-
-    result.push({
-      categoryId: 'other',
-      categoryName: 'Other',
-      revenue,
-      currency: 'EUR',
-      percentage,
-      unlockedLeadsCount: orphanedStats.unlockedLeadsCount,
-      creditsSpent: orphanedStats.creditsSpent,
-    });
-  }
 
   result.sort((a, b) => {
     if (b.revenue !== a.revenue) {

@@ -3,6 +3,9 @@ import { Transaction } from './transaction.model';
 import { ITransaction } from './transaction.interface';
 import ApiError from '../../../errors/ApiError';
 import { StatusCodes } from 'http-status-codes';
+import { clearAnalyticsCache } from '../analytics/analytics.constant';
+import { CreditPaymentStatus } from '../creditPurchase/creditPurchase.constant';
+import { CreditPurchase } from '../creditPurchase/creditPurchase.model';
 import {
   TransactionStatus,
   TransactionReferenceType,
@@ -146,6 +149,20 @@ const updateTransactionStatus = async (
   if (!result) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Transaction not found');
   }
+
+  if (
+    result.reference?.type === TransactionReferenceType.CreditPurchase &&
+    result.reference.id
+  ) {
+    await CreditPurchase.findByIdAndUpdate(result.reference.id, {
+      paymentStatus:
+        payload.status === TransactionStatus.Completed
+          ? CreditPaymentStatus.Paid
+          : CreditPaymentStatus.Unpaid,
+    });
+  }
+
+  await clearAnalyticsCache();
 
   return result;
 };

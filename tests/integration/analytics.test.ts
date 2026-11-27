@@ -548,4 +548,86 @@ describe('Analytics API', () => {
     expect(cachedRes.status).toBe(200);
     expect(cachedRes.body.data).toEqual(res.body.data);
   });
+
+  it('admin revenue-by-category distributes purchase revenue to provider interested categories when no leads are unlocked yet', async () => {
+    const { token: adminToken } = await createTestUser({
+      email: 'admin_no_unlocks@example.com',
+      role: UserRole.Admin,
+    });
+
+    const catRoof = await Category.create({
+      name: 'Roofing Services',
+      description: 'Roofing work',
+      creditCost: 20,
+    });
+    const catPlumbing = await Category.create({
+      name: 'Plumbing Services',
+      description: 'Plumbing work',
+      creditCost: 20,
+    });
+    const catOther = await Category.create({
+      name: 'Electrician Services',
+      description: 'Electrical work',
+      creditCost: 20,
+    });
+
+    const { user: provUser } = await createTestUser({
+      email: 'buyer_provider_interested@example.com',
+      role: UserRole.Provider,
+    });
+
+    const provProfile = await Provider.create({
+      user: provUser._id,
+      businessName: 'Roof & Pipe Ltd',
+      interestedCategories: [catRoof._id, catPlumbing._id],
+      creditBalance: 100,
+    });
+
+    const pkg = await CreditPackage.create({
+      name: 'Silver Pack',
+      description: 'Silver package',
+      creditsAmount: 100,
+      price: 100,
+      stripeProductId: 'prod_silver_mock',
+      stripePriceId: 'price_silver_mock',
+    });
+
+    // 100 EUR paid purchase, 0 leads unlocked
+    await CreditPurchase.create({
+      provider: provProfile._id,
+      package: pkg._id,
+      creditsAmount: 100,
+      pricing: {
+        subtotal: 100,
+        discount: 0,
+        total: 100,
+        currency: 'EUR',
+      },
+      paymentStatus: CreditPaymentStatus.Paid,
+    });
+
+    const res = await request(app)
+      .get('/api/v1/analytics/admin/revenue-by-category')
+      .set('Authorization', authHeader(adminToken));
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+
+    const roofItem = res.body.data.find(
+      (i: { categoryId: string }) => i.categoryId === catRoof._id.toString(),
+    );
+    const plumbingItem = res.body.data.find(
+      (i: { categoryId: string }) =>
+        i.categoryId === catPlumbing._id.toString(),
+    );
+    const otherItem = res.body.data.find(
+      (i: { categoryId: string }) => i.categoryId === catOther._id.toString(),
+    );
+
+    // 100 EUR split between Roofing (50 EUR) and Plumbing (50 EUR)
+    expect(roofItem?.revenue).toBeGreaterThanOrEqual(50);
+    expect(plumbingItem?.revenue).toBeGreaterThanOrEqual(50);
+    expect(roofItem?.unlockedLeadsCount).toBe(0);
+    expect(plumbingItem?.unlockedLeadsCount).toBe(0);
+  });
 });
