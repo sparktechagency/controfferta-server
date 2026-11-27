@@ -10,6 +10,9 @@ import { LeadAccessStatus } from '../../src/app/modules/leadAccess/leadAccess.co
 import { LeadAccess } from '../../src/app/modules/leadAccess/leadAccess.model';
 import { BusinessType } from '../../src/app/modules/provider/provider.constant';
 import { Provider } from '../../src/app/modules/provider/provider.model';
+import { CreditPaymentStatus } from '../../src/app/modules/creditPurchase/creditPurchase.constant';
+import { CreditPurchase } from '../../src/app/modules/creditPurchase/creditPurchase.model';
+import { CreditPackage } from '../../src/app/modules/creditPackage/creditPackage.model';
 import { UserRole } from '../../src/app/modules/user/user.constant';
 import { User } from '../../src/app/modules/user/user.model';
 import { authHeader } from '../helpers/auth.helper';
@@ -148,5 +151,177 @@ describe('Analytics API', () => {
       availableLeads: 2,
       creditsUsed: 20,
     });
+  });
+
+  it('admin overview endpoint requires admin auth and returns the 5 key metrics', async () => {
+    // 401 without token
+    const unauth = await request(app).get('/api/v1/analytics/admin/overview');
+    expect(unauth.status).toBe(401);
+
+    const { token: providerToken } = await createTestUser({
+      email: 'prov@example.com',
+      role: UserRole.Provider,
+    });
+    // 403 for provider
+    const forbidden = await request(app)
+      .get('/api/v1/analytics/admin/overview')
+      .set('Authorization', authHeader(providerToken));
+    expect(forbidden.status).toBe(403);
+
+    const { token: adminToken } = await createTestUser({
+      email: 'admin_overview@example.com',
+      role: UserRole.Admin,
+    });
+
+    const category = await Category.create({
+      name: 'Heating & Cooling',
+      description: 'HVAC solutions',
+      creditCost: 10,
+    });
+
+    const { user: companyUser } = await createTestUser({
+      email: 'company@example.com',
+      role: UserRole.Provider,
+    });
+
+    const companyProvider = await Provider.create({
+      user: companyUser._id,
+      businessName: 'Infissi Group Sri',
+      creditBalance: 50,
+    });
+
+    // 2 leads
+    const lead1 = await Lead.create({
+      category: category._id,
+      title: 'Boiler setup',
+      description: 'New boiler installation',
+      address: 'Via Dante 1, Torino',
+      budgetRange: { minimum: 2000, maximum: 4000 },
+      timeline: 'ASAP',
+      client: {
+        name: 'Client A',
+        email: 'a@example.com',
+        phone: { countryCode: '+39', number: '3339998888' },
+        address: 'Via Dante 1, Torino',
+      },
+      status: LeadStatus.Accepted,
+    });
+
+    await Lead.create({
+      category: category._id,
+      title: 'Air conditioning',
+      description: 'Split system install',
+      address: 'Via Garibaldi 2, Torino',
+      budgetRange: { minimum: 1000, maximum: 2000 },
+      timeline: 'This month',
+      client: {
+        name: 'Client B',
+        email: 'b@example.com',
+        phone: { countryCode: '+39', number: '3337776666' },
+        address: 'Via Garibaldi 2, Torino',
+      },
+      status: LeadStatus.Pending,
+    });
+
+    // 1 sold lead
+    await LeadAccess.create({
+      lead: lead1._id,
+      provider: companyProvider._id,
+      creditCost: 10,
+      status: LeadAccessStatus.Unlocked,
+      unlockedAt: new Date(),
+    });
+
+    // Credit packages & purchases
+    const pkg = await CreditPackage.create({
+      name: 'Growth',
+      description: 'Growth credit package',
+      creditsAmount: 100,
+      price: 129,
+      stripeProductId: 'prod_test_mock',
+      stripePriceId: 'price_test_mock',
+    });
+
+    await CreditPurchase.create({
+      provider: companyProvider._id,
+      package: pkg._id,
+      creditsAmount: 100,
+      pricing: {
+        subtotal: 129,
+        discount: 0,
+        total: 129,
+        currency: 'EUR',
+      },
+      paymentStatus: CreditPaymentStatus.Paid,
+    });
+
+    await CreditPurchase.create({
+      provider: companyProvider._id,
+      package: pkg._id,
+      creditsAmount: 50,
+      pricing: {
+        subtotal: 49,
+        discount: 0,
+        total: 49,
+        currency: 'EUR',
+      },
+      paymentStatus: CreditPaymentStatus.Paid,
+    });
+
+    // Unpaid purchase should not count towards creditsPurchased total
+    await CreditPurchase.create({
+      provider: companyProvider._id,
+      package: pkg._id,
+      creditsAmount: 50,
+      pricing: {
+        subtotal: 49,
+        discount: 0,
+        total: 49,
+        currency: 'EUR',
+      },
+      paymentStatus: CreditPaymentStatus.Unpaid,
+    });
+
+    const res = await request(app)
+      .get('/api/v1/analytics/admin/overview')
+      .set('Authorization', authHeader(adminToken));
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.message).toBe(
+      'Admin dashboard overview retrieved successfully',
+    );
+    expect(res.body.data).toEqual({
+      totalUsers: 3, // providerUser, adminUser, companyUser
+      totalBuyers: 1, // companyProvider
+      totalCompanies: 1,
+      totalLeads: 2,
+      soldLeads: 1,
+      creditsPurchased: 178, // 129 + 49
+    });
+
+    // Verify subsequent calls hit Redis cache (still returns 2 leads even if a new lead is inserted directly)
+    await Lead.create({
+      category: category._id,
+      title: 'Cached test lead',
+      description: 'Lead created directly in DB',
+      address: 'Via Roma 1, Torino',
+      budgetRange: { minimum: 500, maximum: 1000 },
+      timeline: 'ASAP',
+      client: {
+        name: 'Client C',
+        email: 'c@example.com',
+        phone: { countryCode: '+39', number: '3330001111' },
+        address: 'Via Roma 1, Torino',
+      },
+      status: LeadStatus.Accepted,
+    });
+
+    const cachedRes = await request(app)
+      .get('/api/v1/analytics/admin/overview')
+      .set('Authorization', authHeader(adminToken));
+
+    expect(cachedRes.status).toBe(200);
+    expect(cachedRes.body.data.totalLeads).toBe(2);
   });
 });

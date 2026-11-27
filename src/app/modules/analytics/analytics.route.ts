@@ -11,4 +11,10 @@ router.get(
   AnalyticsController.getProviderDashboardOverviewController,
 );
 
+router.get(
+  '/admin/overview',
+  auth(UserRole.Admin, UserRole.SuperAdmin),
+  AnalyticsController.getAdminDashboardOverviewController,
+);
+
 export const analyticsRoutes = router;

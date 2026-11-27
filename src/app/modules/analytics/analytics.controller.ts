@@ -19,6 +19,20 @@ const getProviderDashboardOverviewController = catchAsync(
   },
 );
 
+const getAdminDashboardOverviewController = catchAsync(
+  async (req: Request, res: Response) => {
+    const result = await AnalyticsServices.getAdminDashboardOverviewService();
+
+    sendResponse(res, {
+      statusCode: StatusCodes.OK,
+      success: true,
+      message: 'Admin dashboard overview retrieved successfully',
+      data: result,
+    });
+  },
+);
+
 export const AnalyticsController = {
   getProviderDashboardOverviewController,
+  getAdminDashboardOverviewController,
 };

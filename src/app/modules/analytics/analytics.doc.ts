@@ -11,4 +11,11 @@ export function registerAnalyticsDocs() {
     summary: 'Get provider dashboard overview statistics',
     isAuth: true,
   });
+
+  registerAnalytics({
+    method: 'get',
+    path: '/analytics/admin/overview',
+    summary: 'Get admin dashboard overview statistics',
+    isAuth: true,
+  });
 }
