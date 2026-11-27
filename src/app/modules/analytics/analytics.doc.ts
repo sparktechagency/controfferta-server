@@ -18,4 +18,11 @@ export function registerAnalyticsDocs() {
     summary: 'Get admin dashboard overview statistics',
     isAuth: true,
   });
+
+  registerAnalytics({
+    method: 'get',
+    path: '/analytics/admin/revenue-by-category',
+    summary: 'Get admin revenue by category breakdown',
+    isAuth: true,
+  });
 }

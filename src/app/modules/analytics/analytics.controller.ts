@@ -32,7 +32,22 @@ const getAdminDashboardOverviewController = catchAsync(
   },
 );
 
+const getAdminRevenueByCategoryController = catchAsync(
+  async (req: Request, res: Response) => {
+    const result =
+      await AnalyticsServices.getAdminRevenueByCategoryService();
+
+    sendResponse(res, {
+      statusCode: StatusCodes.OK,
+      success: true,
+      message: 'Admin revenue by category retrieved successfully',
+      data: result,
+    });
+  },
+);
+
 export const AnalyticsController = {
   getProviderDashboardOverviewController,
   getAdminDashboardOverviewController,
+  getAdminRevenueByCategoryController,
 };

@@ -13,3 +13,13 @@ export type IAdminDashboardOverview = {
   soldLeads: number;
   creditsPurchased: number;
 };
+
+export type ICategoryRevenue = {
+  categoryId: string;
+  categoryName: string;
+  revenue: number;
+  currency: string;
+  percentage: number;
+  unlockedLeadsCount: number;
+  creditsSpent: number;
+};

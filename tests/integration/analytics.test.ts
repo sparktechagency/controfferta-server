@@ -292,7 +292,7 @@ describe('Analytics API', () => {
       'Admin dashboard overview retrieved successfully',
     );
     expect(res.body.data).toEqual({
-      totalUsers: 3, // providerUser, adminUser, companyUser
+      totalUsers: 2, // providerUser, companyUser (excluding adminUser)
       totalBuyers: 1, // companyProvider
       totalCompanies: 1,
       totalLeads: 2,
@@ -323,5 +323,229 @@ describe('Analytics API', () => {
 
     expect(cachedRes.status).toBe(200);
     expect(cachedRes.body.data.totalLeads).toBe(2);
+  });
+
+  it('admin revenue-by-category endpoint requires admin auth and calculates proportional revenue correctly', async () => {
+    // 401 without token
+    const unauth = await request(app).get(
+      '/api/v1/analytics/admin/revenue-by-category',
+    );
+    expect(unauth.status).toBe(401);
+
+    const { token: providerToken } = await createTestUser({
+      email: 'prov_rev_cat@example.com',
+      role: UserRole.Provider,
+    });
+    // 403 for provider
+    const forbidden = await request(app)
+      .get('/api/v1/analytics/admin/revenue-by-category')
+      .set('Authorization', authHeader(providerToken));
+    expect(forbidden.status).toBe(403);
+
+    const { token: adminToken } = await createTestUser({
+      email: 'admin_rev_cat@example.com',
+      role: UserRole.Admin,
+    });
+
+    // Create 3 categories
+    const catWindows = await Category.create({
+      name: 'Windows & Doors',
+      description: 'Doors and windows',
+      creditCost: 30,
+    });
+    const catSolar = await Category.create({
+      name: 'Solar Panels',
+      description: 'Solar solutions',
+      creditCost: 40,
+    });
+    const catMoving = await Category.create({
+      name: 'Moving',
+      description: 'Relocation services',
+      creditCost: 15,
+    });
+
+    const { user: provUser } = await createTestUser({
+      email: 'buyer_provider@example.com',
+      role: UserRole.Provider,
+    });
+    const provProfile = await Provider.create({
+      user: provUser._id,
+      businessName: 'Top Fixer Ltd',
+      creditBalance: 200,
+    });
+
+    // Credit package and purchases (€200 total paid revenue)
+    const pkg = await CreditPackage.create({
+      name: 'Enterprise Package',
+      description: 'Enterprise credits',
+      creditsAmount: 200,
+      price: 200,
+      stripeProductId: 'prod_ent_mock',
+      stripePriceId: 'price_ent_mock',
+    });
+
+    await CreditPurchase.create({
+      provider: provProfile._id,
+      package: pkg._id,
+      creditsAmount: 200,
+      pricing: {
+        subtotal: 200,
+        discount: 0,
+        total: 200,
+        currency: 'EUR',
+      },
+      paymentStatus: CreditPaymentStatus.Paid,
+    });
+
+    // 2 leads in Windows & Doors
+    const leadWin1 = await Lead.create({
+      category: catWindows._id,
+      title: 'Double glazing windows',
+      description: 'Install PVC windows',
+      address: 'Via Garibaldi 10, Torino',
+      budgetRange: { minimum: 3000, maximum: 5000 },
+      timeline: 'Immediately',
+      client: {
+        name: 'Client Win1',
+        email: 'win1@example.com',
+        phone: { countryCode: '+39', number: '3331112233' },
+        address: 'Via Garibaldi 10, Torino',
+      },
+      status: LeadStatus.Accepted,
+    });
+    const leadWin2 = await Lead.create({
+      category: catWindows._id,
+      title: 'Security front door',
+      description: 'Armored door install',
+      address: 'Via Garibaldi 12, Torino',
+      budgetRange: { minimum: 2000, maximum: 4000 },
+      timeline: 'This month',
+      client: {
+        name: 'Client Win2',
+        email: 'win2@example.com',
+        phone: { countryCode: '+39', number: '3331112234' },
+        address: 'Via Garibaldi 12, Torino',
+      },
+      status: LeadStatus.Accepted,
+    });
+
+    // 1 lead in Solar Panels
+    const leadSolar1 = await Lead.create({
+      category: catSolar._id,
+      title: 'Rooftop Solar',
+      description: 'Residential solar panels',
+      address: 'Via Po 5, Torino',
+      budgetRange: { minimum: 6000, maximum: 9000 },
+      timeline: 'Next month',
+      client: {
+        name: 'Client Solar',
+        email: 'solar@example.com',
+        phone: { countryCode: '+39', number: '3335556677' },
+        address: 'Via Po 5, Torino',
+      },
+      status: LeadStatus.Accepted,
+    });
+
+    // Unlock: 2 leads in Windows (30 credits each = 60 total)
+    await LeadAccess.create({
+      lead: leadWin1._id,
+      provider: provProfile._id,
+      creditCost: 30,
+      status: LeadAccessStatus.Unlocked,
+      unlockedAt: new Date(),
+    });
+    await LeadAccess.create({
+      lead: leadWin2._id,
+      provider: provProfile._id,
+      creditCost: 30,
+      status: LeadAccessStatus.Unlocked,
+      unlockedAt: new Date(),
+    });
+
+    // Unlock: 1 lead in Solar (40 credits = 40 total)
+    await LeadAccess.create({
+      lead: leadSolar1._id,
+      provider: provProfile._id,
+      creditCost: 40,
+      status: LeadAccessStatus.Unlocked,
+      unlockedAt: new Date(),
+    });
+
+    // Moving has 0 unlocks.
+    // Total credits spent across all categories = 60 + 40 = 100 credits.
+    // Total revenue = 200 EUR.
+    // Windows: 60/100 * 200 = 120 EUR (60.0%)
+    // Solar: 40/100 * 200 = 80 EUR (40.0%)
+    // Moving: 0 EUR (0.0%)
+
+    const res = await request(app)
+      .get('/api/v1/analytics/admin/revenue-by-category')
+      .set('Authorization', authHeader(adminToken));
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.message).toBe(
+      'Admin revenue by category retrieved successfully',
+    );
+    expect(Array.isArray(res.body.data)).toBe(true);
+
+    const winItem = res.body.data.find(
+      (item: { categoryId: string }) =>
+        item.categoryId === catWindows._id.toString(),
+    );
+    const solarItem = res.body.data.find(
+      (item: { categoryId: string }) =>
+        item.categoryId === catSolar._id.toString(),
+    );
+    const movingItem = res.body.data.find(
+      (item: { categoryId: string }) =>
+        item.categoryId === catMoving._id.toString(),
+    );
+
+    expect(winItem).toEqual({
+      categoryId: catWindows._id.toString(),
+      categoryName: 'Windows & Doors',
+      revenue: 120,
+      currency: 'EUR',
+      percentage: 60,
+      unlockedLeadsCount: 2,
+      creditsSpent: 60,
+    });
+
+    expect(solarItem).toEqual({
+      categoryId: catSolar._id.toString(),
+      categoryName: 'Solar Panels',
+      revenue: 80,
+      currency: 'EUR',
+      percentage: 40,
+      unlockedLeadsCount: 1,
+      creditsSpent: 40,
+    });
+
+    expect(movingItem).toEqual({
+      categoryId: catMoving._id.toString(),
+      categoryName: 'Moving',
+      revenue: 0,
+      currency: 'EUR',
+      percentage: 0,
+      unlockedLeadsCount: 0,
+      creditsSpent: 0,
+    });
+
+    // Verify sorted descending by revenue
+    const revenues = res.body.data.map(
+      (item: { revenue: number }) => item.revenue,
+    );
+    for (let i = 0; i < revenues.length - 1; i++) {
+      expect(revenues[i]).toBeGreaterThanOrEqual(revenues[i + 1]);
+    }
+
+    // Verify cache hit
+    const cachedRes = await request(app)
+      .get('/api/v1/analytics/admin/revenue-by-category')
+      .set('Authorization', authHeader(adminToken));
+
+    expect(cachedRes.status).toBe(200);
+    expect(cachedRes.body.data).toEqual(res.body.data);
   });
 });

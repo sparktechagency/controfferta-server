@@ -17,4 +17,10 @@ router.get(
   AnalyticsController.getAdminDashboardOverviewController,
 );
 
+router.get(
+  '/admin/revenue-by-category',
+  auth(UserRole.Admin, UserRole.SuperAdmin),
+  AnalyticsController.getAdminRevenueByCategoryController,
+);
+
 export const analyticsRoutes = router;
