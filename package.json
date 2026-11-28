@@ -22,7 +22,7 @@
     "dev": "ts-node-dev --respawn --transpile-only --poll src/dev-server.ts",
     "start": "node dist/server.js",
     "build": "tsc",
-    "commit": "npx git-cz",
+    "commit": "cz",
     "cm": "ts-node ./src/scripts/create-module.ts",
     "lint:check": "eslint --ignore-path .eslintignore --ext .js,.ts src",
     "lint:fix": "eslint --fix",
