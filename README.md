@@ -354,47 +354,6 @@ docker compose --profile prod up -d --build
 
 ---
 
-## 📖 API Documentation (OpenAPI / Swagger)
-
-The OpenAPI 3.0 document is generated from the Zod schemas with `@asteasolutions/zod-to-openapi`.
-
-- **Swagger UI:** [http://localhost:5001/api-docs](http://localhost:5001/api-docs)
-- **OpenAPI JSON:** [http://localhost:5001/api-docs/v1.json](http://localhost:5001/api-docs/v1.json)
-
-Send `Authorization: Bearer <token>` on protected routes. Browser clients can use HttpOnly cookies instead — see [CORS and cookies](#-cors-and-cookies).
-
-### CORS and cookies
-
-Browsers and native apps authenticate differently. Trusted origins, `credentials: 'include'`, SameSite/Secure rules, and the localhost → LAN Bearer fallback are documented in [`docs/cors-and-cookies.md`](docs/cors-and-cookies.md).
-
-### Primary Route Endpoints
-
-| Resource | Route Prefix | Description |
-| :--- | :--- | :--- |
-| **Auth** | `/api/v1/auth` | Login, refresh, email verification, and password reset |
-| **Users** | `/api/v1/users` | Register `client` or `provider`, profile, and admin user management |
-| **Admins** | `/api/v1/admins` | Super admin creates and updates admins |
-| **Categories** | `/api/v1/categories` | Service categories. `creditCost` is what an unlock charges |
-| **Leads** | `/api/v1/leads` | Public submit and the public feed of accepted leads |
-| **Lead access** | `/api/v1/lead-accesses` | A provider unlocks a lead and updates the job status |
-| **Credit packages** | `/api/v1/credit-packages` | Public catalog. Admins create, update, and retire packages |
-| **Credit purchases** | `/api/v1/credit-purchases` | A provider starts Stripe Checkout for one package |
-| **Credit ledger** | `/api/v1/credit-ledgers` | Balance history. Admins can post an adjustment |
-| **Transactions** | `/api/v1/transactions` | Payment records. Amounts are euros |
-| **Notifications** | `/api/v1/notifications` | The signed-in user's notifications |
-| **Support** | `/api/v1/supports` | Public contact messages. Admins handle the inbox |
-| **Platform reviews** | `/api/v1/platform-reviews` | User reviews. The public list shows `published` only |
-| **Blog** | `/api/v1/blogs` | Admin-written articles. The public list shows `published` only |
-| **FAQ** | `/api/v1/faqs` | Public read. Admin write |
-| **Disclaimers** | `/api/v1/disclaimers` | `terms_of_service` and `privacy_policy`, one document each |
-| **Settings** | `/api/v1/settings` | The one site document: welcome credits, contact, social links |
-| **Media** | `/api/v1/media-uploads` | Authenticated upload to S3 |
-| **Chats & Messages** | `/api/v1/chats`, `/api/v1/messages` | Chat threads and messages |
-| **Wallets** | `/api/v1/wallets` | Template payout routes. Credit purchases do not use them |
-| **Webhooks** | `/webhooks/stripe` | Raw-body Stripe webhook. Idempotent by event id |
-
----
-
 ## 🧩 Scaffolding New Modules
 
 ```bash
@@ -477,6 +436,15 @@ The prompts use:
 
 ---
 
-## 📄 License
+## 👨‍💻 Developer
 
-This project is licensed under the **ISC License**. Developed and maintained by [Rahad Ullah](https://github.com/Rahad-Ullah).
+Built with ❤️ by [**Rahad Ullah**](mailto:rahadullah10@gmail.com)
+
+> "Turning complex problems into elegant, efficient solutions."
+
+[![GitHub](https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Rahad-Ullah)
+[![Portfolio](https://img.shields.io/badge/Portfolio-FF5722?style=for-the-badge&logo=react&logoColor=white)](https://rahadullah.vercel.app)
+
+---
+
+### Happy Coding 🚀
