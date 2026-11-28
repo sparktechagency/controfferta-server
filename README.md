@@ -5,7 +5,6 @@
 [![Express](https://img.shields.io/badge/Express-4.x-000000?logo=express&logoColor=white)](https://expressjs.com/)
 [![MongoDB](https://img.shields.io/badge/MongoDB-Mongoose_8.x-47A248?logo=mongodb&logoColor=white)](https://mongoosejs.com/)
 [![Redis](https://img.shields.io/badge/Redis-BullMQ-DC382D?logo=redis&logoColor=white)](https://redis.io/)
-[![Elasticsearch](https://img.shields.io/badge/Elasticsearch-8.x-005571?logo=elasticsearch&logoColor=white)](https://www.elastic.co/)
 [![Vitest](https://img.shields.io/badge/Tested_with-Vitest_3.x-6E9F18?logo=vitest&logoColor=white)](https://vitest.dev/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 
@@ -114,7 +113,6 @@ flowchart LR
 | **Primary Database** | [MongoDB](https://www.mongodb.com/) via [Mongoose](https://mongoosejs.com/) 8.x |
 | **Caching & In-Memory Store** | [Redis](https://redis.io/) via [ioredis](https://github.com/redis/ioredis) 6.x |
 | **Job Queue & Workers** | [BullMQ](https://bullmq.io/) 6.x for email, notifications, and media cleanup |
-| **Search Engine** | [Elasticsearch](https://www.elastic.co/) 8.x client (`@elastic/elasticsearch`) |
 | **Validation** | [Zod](https://zod.dev/) 3.23+ with strict request schemas |
 | **API Documentation** | [Swagger UI](https://swagger.io/tools/swagger-ui/) & OpenAPI 3.0 via `@asteasolutions/zod-to-openapi` |
 | **Third-Party Services** | [Stripe](https://stripe.com/) (Checkout & Webhooks), [AWS S3](https://aws.amazon.com/s3/) (`@aws-sdk/client-s3`), [Nodemailer](https://nodemailer.com/) |
@@ -146,9 +144,8 @@ The project keeps the Express app separate from the process that opens ports and
 ├──────────────────────┤            ├──────────────────────┤
 │ • MongoDB Connect    │            │ • In-Memory MongoDB  │
 │ • Super admin seed   │            │ • Zero Port Binding  │
-│ • Elasticsearch Ping │            │ • Stripe, S3, Redis, │
-│ • BullMQ Workers     │            │   Elasticsearch, and │
-│ • Socket.IO Listener │            │   SMTP are mocked    │
+│ • BullMQ Workers     │            │ • Stripe, S3, Redis, │
+│ • Socket.IO Listener │            │   and SMTP mocked    │
 │ • app.listen()       │            └──────────────────────┘
 └──────────────────────┘
 ```
@@ -179,7 +176,7 @@ Domain features live under `src/app/modules/<moduleName>`:
 ```text
 src/
 ├── app/
-│   ├── loaders/                  # BullMQ workers and Elasticsearch index setup
+│   ├── loaders/                  # BullMQ workers setup
 │   ├── middlewares/              # auth, socketAuth, validation, uploads, rate limit, errors
 │   ├── modules/
 │   │   ├── admin/                # Admin accounts, created by a super admin
@@ -207,7 +204,7 @@ src/
 │   └── webhooks/
 │       └── stripe/               # Raw body, signature check, and credit fulfillment
 ├── api-docs/                     # OpenAPI registry
-├── config/                       # Env, Redis, Stripe, S3, Elasticsearch
+├── config/                       # Env, Redis, Stripe, S3
 ├── DB/                           # Super admin seed
 ├── helpers/                      # JWT, mail, sockets
 ├── routes/                       # Mounts every router under /api/v1
@@ -226,7 +223,6 @@ src/
 - **npm**
 - **MongoDB** as a replica set (even a single node). Registration and other writes use transactions.
 - **Redis** v6 or newer, for BullMQ and rate limits
-- **Elasticsearch** 8.x
 - **Docker & Docker Compose**, optional, for the containerized server
 
 Stripe, S3, and SMTP can stay on test credentials until those paths are exercised.
@@ -303,12 +299,6 @@ AWS_REGION=eu-south-1
 AWS_ACCESS_KEY_ID=your_aws_access_key
 AWS_SECRET_ACCESS_KEY=your_aws_secret_key
 S3_BUCKET_NAME=your_bucket_name
-
-# -------------------- Elasticsearch --------------------
-ELASTICSEARCH_NODE=http://127.0.0.1:9200
-ELASTICSEARCH_USERNAME=elastic
-ELASTICSEARCH_PASSWORD=changeme
-ELASTICSEARCH_API_KEY=
 ```
 
 Forward Stripe events to the raw webhook while developing payments:
@@ -340,7 +330,7 @@ npm run build
 npm start
 ```
 
-On boot the process connects to MongoDB, seeds the super admin when that role is missing, pings Elasticsearch, opens Socket.IO on the same HTTP server, and starts the BullMQ workers.
+On boot the process connects to MongoDB, seeds the super admin when that role is missing, opens Socket.IO on the same HTTP server, and starts the BullMQ workers.
 
 ### Running with Docker
 
@@ -370,7 +360,7 @@ Tests are integration-first. The plan is in [`docs/testing-strategy.md`](docs/te
 
 - **In-memory MongoDB:** HTTP tests call the Express app through Supertest. Nothing binds a port.
 - **Isolated state:** collections are cleared between tests in `tests/setup.ts`.
-- **Mocks:** BullMQ, Redis, Elasticsearch, Nodemailer, AWS S3, and Stripe are stubbed under `tests/mocks/`.
+- **Mocks:** BullMQ, Redis, Nodemailer, AWS S3, and Stripe are stubbed under `tests/mocks/`.
 
 | Task | Command | Description |
 | :--- | :--- | :--- |

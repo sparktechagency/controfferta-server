@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import QueryBuilder from '../../src/app/builder/QueryBuilder';
-import { ElasticQueryBuilder } from '../../src/app/builder/ElasticQueryBuilder';
 
 const fakeQuery = () => {
   const query: any = {};
@@ -52,24 +51,5 @@ describe('QueryBuilder', () => {
       $or: [{ address: { $regex: 'via\\.roma', $options: 'i' } }],
     });
     expect(modelQuery.limit).toHaveBeenCalledWith(60);
-  });
-});
-
-describe('ElasticQueryBuilder', () => {
-  it('builds a search query with pagination', () => {
-    const built = new ElasticQueryBuilder({
-      searchTerm: 'wallet',
-      page: '2',
-      limit: '5',
-    })
-      .search(['title', 'body'])
-      .filter([{ term: { status: 'active' } }])
-      .paginate()
-      .build();
-
-    expect(built.from).toBe(5);
-    expect(built.size).toBe(5);
-    expect(built.query.bool.must[0].multi_match.query).toBe('wallet');
-    expect(built.query.bool.filter).toEqual([{ term: { status: 'active' } }]);
   });
 });

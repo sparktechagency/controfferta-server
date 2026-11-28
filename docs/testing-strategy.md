@@ -2,7 +2,7 @@
 
 **Project:** `controfferta-backend`  
 **Status:** Implemented. `npm test` runs Vitest 3 via `vitest.config.mts`. External services are mocked in `tests/setup.ts`. MongoDB uses an in-memory replica set.  
-**Stack:** Node.js, Express, TypeScript, MongoDB (Mongoose), Redis, BullMQ, AWS S3, Stripe, Nodemailer, Elasticsearch, Socket.IO
+**Stack:** Node.js, Express, TypeScript, MongoDB (Mongoose), Redis, BullMQ, AWS S3, Stripe, Nodemailer, Socket.IO
 
 ---
 
@@ -99,7 +99,7 @@ Jest with `@swc/jest` is a valid alternative if a later project standard require
 
 ## 4. What stays real, what gets mocked
 
-Tests must not call Stripe, S3, Elasticsearch, Redis, or an SMTP server.
+Tests must not call Stripe, S3, Redis, or an SMTP server.
 
 ```
        +---------------------------------------------+

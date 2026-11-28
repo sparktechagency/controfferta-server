@@ -51,12 +51,4 @@ export default {
     secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
     bucketName: process.env.S3_BUCKET_NAME,
   },
-  elasticSearch: {
-    node: process.env.ELASTICSEARCH_NODE,
-    auth: {
-      username: process.env.ELASTICSEARCH_USERNAME,
-      password: process.env.ELASTICSEARCH_PASSWORD,
-      apiKey: process.env.ELASTICSEARCH_API_KEY,
-    },
-  },
 };
