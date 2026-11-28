@@ -6,7 +6,7 @@ This is the Express and TypeScript API for Controfferta. Write code the next per
 
 1. Read the module you are changing and one neighboring module that already does the same kind of work.
 2. Change only what the task needs. Leave unrelated files, names, and response messages alone.
-3. Reuse what is already here: Zod, Mongoose, `catchAsync`, `sendResponse`, `ApiError`, `QueryBuilder`, BullMQ, Stripe, S3, Redis, Elasticsearch. Do not add a library for a problem the stack already solves.
+3. Reuse what is already here: Zod, Mongoose, `catchAsync`, `sendResponse`, `ApiError`, `QueryBuilder`, BullMQ, Stripe, S3, Redis. Do not add a library for a problem the stack already solves.
 
 ## Project layout
 
@@ -56,7 +56,7 @@ Services own the business rules. Throw `new ApiError(StatusCodes.NOT_FOUND, 'FAQ
 
 Validation lives in the module's `validation` file as a Zod schema. Do not validate the same body again by hand inside the service.
 
-List endpoints that already use `QueryBuilder` or `ElasticQueryBuilder` should keep using that builder. Do not replace it with a one-off query.
+List endpoints that already use `QueryBuilder` should keep using that builder. Do not replace it with a one-off query.
 
 ## Readability
 
@@ -73,7 +73,7 @@ List endpoints that already use `QueryBuilder` or `ElasticQueryBuilder` should k
 - Do not drop `auth` or widen who can call an admin route.
 - Do not parse JSON before `POST /webhooks/stripe`. That route uses `express.raw` in `src/app.ts` so Stripe can verify the signature.
 - Do not call `abortTransaction()` after `commitTransaction()`. Abort only when `session.inTransaction()` is true.
-- Do not point tests at live Stripe, S3, Redis, Elasticsearch, or SMTP. Those clients are mocked in `tests/setup.ts`.
+- Do not point tests at live Stripe, S3, Redis, or SMTP. Those clients are mocked in `tests/setup.ts`.
 - Do not log or commit secrets from `.env`.
 
 When a change can affect another caller, read that caller before editing. Examples: a user field used by auth, a wallet field used by the Stripe webhook, a queue payload used by a worker.

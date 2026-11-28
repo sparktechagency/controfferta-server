@@ -27,7 +27,6 @@ export default defineConfig({
       AWS_ACCESS_KEY_ID: 'test_mock_aws_access_key',
       AWS_SECRET_ACCESS_KEY: 'test_mock_aws_secret_key',
       S3_BUCKET_NAME: 'test-bucket',
-      ELASTICSEARCH_NODE: 'http://127.0.0.1:9200',
       MEDIA_SERVER_URL: 'http://localhost:5001',
     },
     coverage: {

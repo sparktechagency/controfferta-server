@@ -8,8 +8,6 @@ import { socketHelper } from './helpers/socketHelper';
 import { errorLogger, logger } from './shared/logger';
 import { initAppQueuesAndWorkers } from './app/loaders/bullmq.loader';
 import process from 'process';
-import { elasticSearch } from './config/elastic-search';
-import { initElasticSearchIndices } from './app/loaders/elastic-search.loader';
 
 let server: any;
 let io: Server;
@@ -63,13 +61,7 @@ const handleGracefulShutdown = async (reason: string, exitCode = 0) => {
       logger.info('Socket.IO server closed.');
     }
 
-    // 4. Close ElasticSearch connection
-    if (elasticSearch) {
-      await elasticSearch.close();
-      logger.info('ElasticSearch connection closed.');
-    }
-
-    // 5. Close MongoDB connection
+    // 4. Close MongoDB connection
     if (mongoose.connection.readyState !== 0) {
       await mongoose.connection.close();
       logger.info('MongoDB connection closed.');
@@ -118,10 +110,6 @@ async function main() {
 
     await seedSuperAdmin();
 
-    // Connect ElasticSearch Engine
-    await elasticSearch.ping();
-    logger.info(colors.green('🔍 ElasticSearch connected successfully'));
-
     // Start the HTTP server
     const port =
       typeof config.port === 'number' ? config.port : Number(config.port);
@@ -144,9 +132,6 @@ async function main() {
     // Initialize bullMQ background jobs
     queueHandlers = await initAppQueuesAndWorkers();
     logger.info('⌛ BullMQ Queues and Workers initialized');
-
-    // Initialize ElasticSearch indices
-    await initElasticSearchIndices();
   } catch (error) {
     console.error(error);
     errorLogger.error(colors.red('🤢 Failed to start application'));

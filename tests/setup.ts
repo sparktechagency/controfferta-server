@@ -303,29 +303,6 @@ vi.mock('../src/config/stripe', () => ({
   stripe: state.stripeMock,
 }));
 
-vi.mock('../src/config/elastic-search', () => ({
-  elasticSearch: {
-    index: vi.fn(function index() {
-      return Promise.resolve({ result: 'created' });
-    }),
-    search: vi.fn(function search() {
-      return Promise.resolve({ hits: { hits: [], total: { value: 0 } } });
-    }),
-    update: vi.fn(function update() {
-      return Promise.resolve({ result: 'updated' });
-    }),
-    delete: vi.fn(function del() {
-      return Promise.resolve({ result: 'deleted' });
-    }),
-    ping: vi.fn(function ping() {
-      return Promise.resolve(true);
-    }),
-    close: vi.fn(function close() {
-      return Promise.resolve(undefined);
-    }),
-  },
-}));
-
 let mongo: MongoMemoryReplSet;
 
 beforeAll(async () => {
